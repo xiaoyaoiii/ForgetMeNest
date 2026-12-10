@@ -1,6 +1,8 @@
 package com.wuwangwo.app.ui.days
 
+import android.view.HapticFeedbackConstants
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,7 +85,9 @@ import com.wuwangwo.app.ui.components.DayBookCoverCard
 import com.wuwangwo.app.ui.components.FlipDayCard
 import com.wuwangwo.app.ui.components.ForgetMeNotFlower
 import com.wuwangwo.app.ui.components.LunarSolarDatePickerDialog
+import com.wuwangwo.app.ui.components.PinnedLauncherDragGrid
 import com.wuwangwo.app.ui.components.StickerCard
+import com.wuwangwo.app.ui.components.UnpinnedJiggleWrapper
 import com.wuwangwo.app.ui.components.bookIconForKey
 import com.wuwangwo.app.ui.memo.TimeStepBox
 import com.wuwangwo.app.ui.theme.CardWhite
@@ -117,34 +122,52 @@ fun DaysTabScreen(
     onOpenDayDetail: (DayEventEntity) -> Unit,
     onOpenDayEditor: (DayEventEntity?, Long?) -> Unit,
     onTogglePin: (DayEventEntity) -> Unit,
+    onReorderPinned: (List<Long>) -> Unit,
     onToggleHidden: (DayEventEntity) -> Unit,
     onToggleArchive: (DayEventEntity) -> Unit,
     onDeleteEvent: (DayEventEntity) -> Unit
 ) {
+    val view = LocalView.current
     val today = remember { LocalDate.now() }
     var actionEvent by remember { mutableStateOf<DayEventEntity?>(null) }
+    var isJiggleEditMode by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = isJiggleEditMode) {
+        isJiggleEditMode = false
+    }
 
     val activeEvents = remember(events) { events.filter { !it.isArchived && !it.isHidden } }
     val hiddenEvents = remember(events) { events.filter { it.isHidden && !it.isArchived } }
     val archivedEvents = remember(events) { events.filter { it.isArchived } }
 
-    val filteredWithResolved = remember(events, selectedBookId, today) {
-        val raw = when (selectedBookId) {
+    val rawFiltered = remember(events, selectedBookId) {
+        when (selectedBookId) {
             -2L -> hiddenEvents
             -3L -> archivedEvents
             -1L -> activeEvents
             else -> activeEvents.filter { it.bookId == selectedBookId }
         }
-        raw.map { it to it.resolve(today) }
+    }
+
+    // 置顶区严格按自定义 pinOrder 排序；未置顶区保持智能剩余天数排序
+    val pinnedWithResolved = remember(rawFiltered, today) {
+        rawFiltered
+            .filter { it.isPinned }
+            .sortedWith(compareBy<DayEventEntity> { it.pinOrder }.thenByDescending { it.id })
+            .map { it to it.resolve(today) }
+    }
+    val unpinnedWithResolved = remember(rawFiltered, today) {
+        rawFiltered
+            .filter { !it.isPinned }
+            .map { it to it.resolve(today) }
             .sortedWith(
-                compareByDescending<Pair<DayEventEntity, DayResolvedInfo>> { it.first.isPinned }
-                    .thenBy { pair ->
-                        if (!pair.first.isCountUp && !pair.second.isPastCountdown) 0 else if (pair.first.isCountUp) 1 else 2
-                    }
-                    .thenBy { it.second.daysCount }
+                compareBy<Pair<DayEventEntity, DayResolvedInfo>> { pair ->
+                    if (!pair.first.isCountUp && !pair.second.isPastCountdown) 0 else if (pair.first.isCountUp) 1 else 2
+                }.thenBy { it.second.daysCount }
             )
     }
 
+    val totalFilteredCount = pinnedWithResolved.size + unpinnedWithResolved.size
     val bookMap = remember(books) { books.associateBy { it.id } }
     val activeFilterName = remember(selectedBookId, bookMap) {
         when (selectedBookId) {
@@ -165,7 +188,7 @@ fun DaysTabScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 18.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
+                .padding(start = 18.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ForgetMeNotFlower(size = 23.dp)
@@ -182,15 +205,32 @@ fun DaysTabScreen(
                     .background(WarmApricotSoft)
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
-                Text("时光", fontSize = 11.sp, color = WarmApricotDark, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = if (isJiggleEditMode) "拖动调序中" else "时光",
+                    fontSize = 11.sp,
+                    color = WarmApricotDark,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = onToggleGridMode) {
-                Icon(
-                    imageVector = if (isGridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
-                    contentDescription = "切换卡片/列表",
-                    tint = InkPrimary
-                )
+            if (isJiggleEditMode) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(WarmApricot)
+                        .clickable { isJiggleEditMode = false }
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text("完成", fontSize = 13.sp, color = CardWhite, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                IconButton(onClick = onToggleGridMode) {
+                    Icon(
+                        imageVector = if (isGridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                        contentDescription = "切换卡片/列表",
+                        tint = InkPrimary
+                    )
+                }
             }
         }
 
@@ -199,7 +239,6 @@ fun DaysTabScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 仅当从「我的」点选了某个时光本或隐藏/归档时，展示一条轻量可关闭的筛选条；默认查看全部时零遮挡
             if (activeFilterName != null) {
                 item {
                     Row(
@@ -213,7 +252,7 @@ fun DaysTabScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "当前筛选：$activeFilterName（${filteredWithResolved.size} 项）",
+                            text = "当前筛选：$activeFilterName（$totalFilteredCount 项）",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = WarmApricotDark
@@ -232,8 +271,7 @@ fun DaysTabScreen(
                 }
             }
 
-            // 纯粹清爽的时光卡片墙（双列翻页大数字卡）或列表视图
-            if (filteredWithResolved.isEmpty()) {
+            if (totalFilteredCount == 0) {
                 item {
                     Column(
                         modifier = Modifier
@@ -253,44 +291,142 @@ fun DaysTabScreen(
                         )
                     }
                 }
-            } else if (isGridMode) {
-                val rows = filteredWithResolved.chunked(2)
-                items(rows) { pairRow ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        val first = pairRow[0]
-                        FlipDayCard(
-                            event = first.first,
-                            resolved = first.second,
-                            onClick = { onOpenDayDetail(first.first) },
-                            onLongClick = { actionEvent = first.first },
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (pairRow.size > 1) {
-                            val second = pairRow[1]
-                            FlipDayCard(
-                                event = second.first,
-                                resolved = second.second,
-                                onClick = { onOpenDayDetail(second.first) },
-                                onLongClick = { actionEvent = second.first },
-                                modifier = Modifier.weight(1f)
+            } else {
+                // 1. 置顶区（支持主页长按直接进入微晃动并原地自由拖拽换位）
+                if (pinnedWithResolved.isNotEmpty()) {
+                    if (isJiggleEditMode) {
+                        item(key = "pinned_hint") {
+                            Text(
+                                text = "📌 已置顶（按住卡片直接拖动调序，点左上角取消置顶）",
+                                fontSize = 11.5.sp,
+                                color = WarmApricotDark,
+                                fontWeight = FontWeight.SemiBold
                             )
-                        } else {
-                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                    item(key = "pinned_drag_grid") {
+                        PinnedLauncherDragGrid(
+                            items = pinnedWithResolved,
+                            keySelector = { it.first.id },
+                            columns = if (isGridMode) 2 else 1,
+                            cellHeight = if (isGridMode) 152.dp else 72.dp,
+                            isEditMode = isJiggleEditMode,
+                            useApricotAccent = true,
+                            onEditModeChange = { isJiggleEditMode = it },
+                            onTogglePinClick = { onTogglePin(it.first) },
+                            onMoreClick = { actionEvent = it.first },
+                            onOrderCommitted = onReorderPinned
+                        ) { (ev, resolved), _, _ ->
+                            if (isGridMode) {
+                                FlipDayCard(
+                                    event = ev,
+                                    resolved = resolved,
+                                    onClick = { onOpenDayDetail(ev) },
+                                    onLongClick = null,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                DayListRowCard(
+                                    event = ev,
+                                    resolved = resolved,
+                                    bookName = bookMap[ev.bookId]?.name ?: "生活",
+                                    onClick = { onOpenDayDetail(ev) },
+                                    onLongClick = null,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
                 }
-            } else {
-                items(filteredWithResolved, key = { it.first.id }) { (ev, resolved) ->
-                    DayListRowCard(
-                        event = ev,
-                        resolved = resolved,
-                        bookName = bookMap[ev.bookId]?.name ?: "生活",
-                        onClick = { onOpenDayDetail(ev) },
-                        onLongClick = { actionEvent = ev }
-                    )
+
+                // 2. 未置顶常规区（智能排序；长按同样进入微晃动编辑态，编辑态左上角点 📌 即可升入置顶区）
+                if (unpinnedWithResolved.isNotEmpty()) {
+                    if (isJiggleEditMode && pinnedWithResolved.isNotEmpty()) {
+                        item(key = "unpinned_hint") {
+                            Text(
+                                text = "常规时光（按剩余天数智能排序 · 点左上角 📌 可升入置顶区）",
+                                fontSize = 11.5.sp,
+                                color = InkSecondary
+                            )
+                        }
+                    }
+
+                    if (isGridMode) {
+                        val rows = unpinnedWithResolved.chunked(2)
+                        items(rows) { pairRow ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                val first = pairRow[0]
+                                UnpinnedJiggleWrapper(
+                                    itemKey = first.first.id,
+                                    isEditMode = isJiggleEditMode,
+                                    useApricotAccent = true,
+                                    onPinClick = { onTogglePin(first.first) },
+                                    onMoreClick = { actionEvent = first.first },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    FlipDayCard(
+                                        event = first.first,
+                                        resolved = first.second,
+                                        onClick = { onOpenDayDetail(first.first) },
+                                        onLongClick = {
+                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                            isJiggleEditMode = true
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                if (pairRow.size > 1) {
+                                    val second = pairRow[1]
+                                    UnpinnedJiggleWrapper(
+                                        itemKey = second.first.id,
+                                        isEditMode = isJiggleEditMode,
+                                        useApricotAccent = true,
+                                        onPinClick = { onTogglePin(second.first) },
+                                        onMoreClick = { actionEvent = second.first },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        FlipDayCard(
+                                            event = second.first,
+                                            resolved = second.second,
+                                            onClick = { onOpenDayDetail(second.first) },
+                                            onLongClick = {
+                                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                isJiggleEditMode = true
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        items(unpinnedWithResolved, key = { it.first.id }) { (ev, resolved) ->
+                            UnpinnedJiggleWrapper(
+                                itemKey = ev.id,
+                                isEditMode = isJiggleEditMode,
+                                useApricotAccent = true,
+                                onPinClick = { onTogglePin(ev) },
+                                onMoreClick = { actionEvent = ev },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                DayListRowCard(
+                                    event = ev,
+                                    resolved = resolved,
+                                    bookName = bookMap[ev.bookId]?.name ?: "生活",
+                                    onClick = { onOpenDayDetail(ev) },
+                                    onLongClick = {
+                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                        isJiggleEditMode = true
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -331,11 +467,12 @@ private fun DayListRowCard(
     resolved: DayResolvedInfo,
     bookName: String,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: (() -> Unit)?,
+    modifier: Modifier = Modifier
 ) {
     val isApricot = event.isCountUp
     StickerCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         containerColor = CardWhite,
         borderColor = if (event.isPinned) (if (isApricot) WarmApricotBorder else ForgetBlueBorder) else WarmOutline,
         onClick = onClick,

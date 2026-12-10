@@ -275,6 +275,7 @@ fun MainScreen(
                         onOpenDayDetail = { subRoute = SubRoute.DayDetail(it.id) },
                         onOpenDayEditor = { ev, bookId -> subRoute = SubRoute.DayEditor(ev?.id, bookId) },
                         onTogglePin = { viewModel.toggleDayPin(it) },
+                        onReorderPinned = { viewModel.reorderPinnedDayEvents(it) },
                         onToggleHidden = { viewModel.toggleDayHidden(it) },
                         onToggleArchive = { viewModel.toggleDayArchive(it) },
                         onDeleteEvent = { viewModel.deleteDayEvent(it) }
@@ -339,6 +340,7 @@ fun MainScreen(
                         onOpenMemoEditor = { memo -> subRoute = SubRoute.MemoEditor(memo?.id) },
                         onToggleChecklistItem = { memo, itemId -> viewModel.toggleMemoChecklistItem(memo, itemId) },
                         onTogglePin = { viewModel.toggleMemoPin(it) },
+                        onReorderPinned = { viewModel.reorderPinnedMemos(it) },
                         onToggleArchive = { viewModel.toggleMemoArchive(it) },
                         onToggleHidden = { viewModel.toggleMemoHidden(it) },
                         onConvertToQuote = { memo ->

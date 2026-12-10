@@ -503,6 +503,14 @@ fun FlipDayCard(
     val borderCol = if (event.isCountUp) WarmApricotBorder else ForgetBlueBorder
     val shape = RoundedCornerShape(20.dp)
 
+    val clickMod = when {
+        onClick != null && onLongClick != null -> Modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+        else -> Modifier.clickable(onClick = onClick)
+    }
+
     Box(
         modifier = modifier
             .drawBehind {
@@ -517,12 +525,12 @@ fun FlipDayCard(
             .clip(shape)
             .background(CardWhite, shape)
             .border(1.5.dp, borderCol, shape)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
+            .then(clickMod)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
             // 顶部彩带（带两个微卡通手账活页圆孔）
             Row(
                 modifier = Modifier
@@ -570,7 +578,7 @@ fun FlipDayCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 18.dp, horizontal = 8.dp),
+                    .padding(vertical = 14.dp, horizontal = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 if (!event.isCountUp && resolved.isToday) {
@@ -606,37 +614,39 @@ fun FlipDayCard(
                 }
             }
 
-            // 虚线撕页分割线
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .padding(horizontal = 8.dp)
-            ) {
-                drawLine(
-                    color = WarmOutline,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = 1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
-                )
-            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // 虚线撕页分割线
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .padding(horizontal = 8.dp)
+                ) {
+                    drawLine(
+                        color = WarmOutline,
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, 0f),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                    )
+                }
 
-            // 底部公历/农历日期栏
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(CreamBg)
-                    .padding(horizontal = 8.dp, vertical = 7.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = resolved.footerDateText,
-                    fontSize = 11.sp,
-                    color = InkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                // 底部公历/农历日期栏
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(CreamBg)
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = resolved.footerDateText,
+                        fontSize = 11.sp,
+                        color = InkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

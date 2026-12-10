@@ -1,5 +1,6 @@
 package com.wuwangwo.app.ui.memo
 
+import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -86,6 +87,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -103,8 +105,10 @@ import com.wuwangwo.app.ui.components.CartoonPillChip
 import com.wuwangwo.app.ui.components.CozyNestIllustration
 import com.wuwangwo.app.ui.components.ForgetMeNotFlower
 import com.wuwangwo.app.ui.components.LunarSolarDatePickerDialog
+import com.wuwangwo.app.ui.components.PinnedLauncherDragGrid
 import com.wuwangwo.app.ui.components.QuoteSlipBanner
 import com.wuwangwo.app.ui.components.StickerCard
+import com.wuwangwo.app.ui.components.UnpinnedJiggleWrapper
 import com.wuwangwo.app.ui.theme.CardWhite
 import com.wuwangwo.app.ui.theme.CreamBg
 import com.wuwangwo.app.ui.theme.CreamSurfaceSubtle
@@ -166,15 +170,22 @@ fun MemoTabScreen(
     onOpenMemoEditor: (MemoEntity?) -> Unit,
     onToggleChecklistItem: (MemoEntity, String) -> Unit,
     onTogglePin: (MemoEntity) -> Unit,
+    onReorderPinned: (List<Long>) -> Unit,
     onToggleArchive: (MemoEntity) -> Unit,
     onToggleHidden: (MemoEntity) -> Unit,
     onConvertToQuote: (MemoEntity) -> Unit,
     onDeleteMemo: (MemoEntity) -> Unit
 ) {
+    val view = LocalView.current
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var selectedFilter by remember { mutableStateOf("ACTIVE") } // ACTIVE, CHECKLIST, TAG:xxx, HIDDEN, ARCHIVED
+    var selectedFilter by remember { mutableStateOf("ACTIVE") }
     var actionTarget by remember { mutableStateOf<MemoEntity?>(null) }
+    var isJiggleEditMode by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = isJiggleEditMode) {
+        isJiggleEditMode = false
+    }
 
     val activeMemos = remember(memos) { memos.filter { !it.isArchived && !it.isHidden } }
     val hiddenCount = remember(memos) { memos.count { it.isHidden && !it.isArchived } }
@@ -202,6 +213,15 @@ fun MemoTabScreen(
         }
     }
 
+    val pinnedMemos = remember(displayedMemos) {
+        displayedMemos
+            .filter { it.isPinned }
+            .sortedWith(compareBy<MemoEntity> { it.pinOrder }.thenByDescending { it.updatedAt })
+    }
+    val unpinnedMemos = remember(displayedMemos) {
+        displayedMemos.filter { !it.isPinned }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -212,7 +232,7 @@ fun MemoTabScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 18.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
+                .padding(start = 18.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ForgetMeNotFlower(size = 23.dp)
@@ -229,30 +249,47 @@ fun MemoTabScreen(
                     .background(ForgetBlueSoft)
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
-                Text("随记", fontSize = 11.sp, color = ForgetBlueDark, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = if (isJiggleEditMode) "拖动调序中" else "随记",
+                    fontSize = 11.sp,
+                    color = ForgetBlueDark,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
             Spacer(Modifier.weight(1f))
-            if (!showQuoteSlip) {
-                IconButton(onClick = onOpenQuoteBox) {
+            if (isJiggleEditMode) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(ForgetBlue)
+                        .clickable { isJiggleEditMode = false }
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text("完成", fontSize = 13.sp, color = CardWhite, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                if (!showQuoteSlip) {
+                    IconButton(onClick = onOpenQuoteBox) {
+                        Icon(
+                            imageVector = Icons.Outlined.BookmarkBorder,
+                            contentDescription = "拾句盒",
+                            tint = ForgetBlueDark
+                        )
+                    }
+                }
+                IconButton(onClick = {
+                    showSearch = !showSearch
+                    if (!showSearch) searchQuery = ""
+                }) {
+                    Icon(Icons.Outlined.Search, contentDescription = "搜索", tint = InkPrimary)
+                }
+                IconButton(onClick = onToggleGridMode) {
                     Icon(
-                        imageVector = Icons.Outlined.BookmarkBorder,
-                        contentDescription = "拾句盒",
-                        tint = ForgetBlueDark
+                        imageVector = if (isGridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                        contentDescription = "切换视图",
+                        tint = InkPrimary
                     )
                 }
-            }
-            IconButton(onClick = {
-                showSearch = !showSearch
-                if (!showSearch) searchQuery = ""
-            }) {
-                Icon(Icons.Outlined.Search, contentDescription = "搜索", tint = InkPrimary)
-            }
-            IconButton(onClick = onToggleGridMode) {
-                Icon(
-                    imageVector = if (isGridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
-                    contentDescription = "切换视图",
-                    tint = InkPrimary
-                )
             }
         }
 
@@ -317,14 +354,75 @@ fun MemoTabScreen(
                         EmptyMemoBlock(selectedFilter = selectedFilter)
                     }
                 } else {
-                    items(displayedMemos, key = { it.id }) { memo ->
-                        MemoStickerItem(
-                            memo = memo,
-                            compactGrid = true,
-                            onClick = { onOpenMemoEditor(memo) },
-                            onLongClick = { actionTarget = memo },
-                            onToggleChecklistItem = { itemId -> onToggleChecklistItem(memo, itemId) }
-                        )
+                    if (pinnedMemos.isNotEmpty()) {
+                        if (isJiggleEditMode) {
+                            item(span = StaggeredGridItemSpan.FullLine, key = "pinned_memo_hint") {
+                                Text(
+                                    text = "📌 已置顶（按住卡片直接拖动调序，桌面小组件同步生效）",
+                                    fontSize = 11.5.sp,
+                                    color = ForgetBlueDark,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        item(span = StaggeredGridItemSpan.FullLine, key = "pinned_memo_grid") {
+                            PinnedLauncherDragGrid(
+                                items = pinnedMemos,
+                                keySelector = { it.id },
+                                columns = 2,
+                                cellHeight = 152.dp,
+                                isEditMode = isJiggleEditMode,
+                                useApricotAccent = false,
+                                onEditModeChange = { isJiggleEditMode = it },
+                                onTogglePinClick = { onTogglePin(it) },
+                                onMoreClick = { actionTarget = it },
+                                onOrderCommitted = onReorderPinned,
+                                horizontalGap = 11.dp,
+                                verticalGap = 11.dp
+                            ) { memo, _, _ ->
+                                MemoStickerItem(
+                                    memo = memo,
+                                    compactGrid = true,
+                                    fixedSlotMode = true,
+                                    onClick = { onOpenMemoEditor(memo) },
+                                    onLongClick = null,
+                                    onToggleChecklistItem = { itemId -> onToggleChecklistItem(memo, itemId) },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+
+                    if (isJiggleEditMode && pinnedMemos.isNotEmpty() && unpinnedMemos.isNotEmpty()) {
+                        item(span = StaggeredGridItemSpan.FullLine, key = "unpinned_memo_hint") {
+                            Text(
+                                text = "常规随记（按更新时间排序 · 点左上角 📌 可升入置顶区）",
+                                fontSize = 11.5.sp,
+                                color = InkSecondary
+                            )
+                        }
+                    }
+
+                    items(unpinnedMemos, key = { it.id }) { memo ->
+                        UnpinnedJiggleWrapper(
+                            itemKey = memo.id,
+                            isEditMode = isJiggleEditMode,
+                            useApricotAccent = false,
+                            onPinClick = { onTogglePin(memo) },
+                            onMoreClick = { actionTarget = memo }
+                        ) {
+                            MemoStickerItem(
+                                memo = memo,
+                                compactGrid = true,
+                                fixedSlotMode = false,
+                                onClick = { onOpenMemoEditor(memo) },
+                                onLongClick = {
+                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                    isJiggleEditMode = true
+                                },
+                                onToggleChecklistItem = { itemId -> onToggleChecklistItem(memo, itemId) }
+                            )
+                        }
                     }
                 }
             }
@@ -358,14 +456,75 @@ fun MemoTabScreen(
                 if (displayedMemos.isEmpty()) {
                     item { EmptyMemoBlock(selectedFilter = selectedFilter) }
                 } else {
-                    items(displayedMemos, key = { it.id }) { memo ->
-                        MemoStickerItem(
-                            memo = memo,
-                            compactGrid = false,
-                            onClick = { onOpenMemoEditor(memo) },
-                            onLongClick = { actionTarget = memo },
-                            onToggleChecklistItem = { itemId -> onToggleChecklistItem(memo, itemId) }
-                        )
+                    if (pinnedMemos.isNotEmpty()) {
+                        if (isJiggleEditMode) {
+                            item(key = "pinned_memo_list_hint") {
+                                Text(
+                                    text = "📌 已置顶（按住卡片上下拖动调序，桌面小组件同步生效）",
+                                    fontSize = 11.5.sp,
+                                    color = ForgetBlueDark,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        item(key = "pinned_memo_list_grid") {
+                            PinnedLauncherDragGrid(
+                                items = pinnedMemos,
+                                keySelector = { it.id },
+                                columns = 1,
+                                cellHeight = 116.dp,
+                                isEditMode = isJiggleEditMode,
+                                useApricotAccent = false,
+                                onEditModeChange = { isJiggleEditMode = it },
+                                onTogglePinClick = { onTogglePin(it) },
+                                onMoreClick = { actionTarget = it },
+                                onOrderCommitted = onReorderPinned,
+                                verticalGap = 11.dp
+                            ) { memo, _, _ ->
+                                MemoStickerItem(
+                                    memo = memo,
+                                    compactGrid = false,
+                                    fixedSlotMode = true,
+                                    onClick = { onOpenMemoEditor(memo) },
+                                    onLongClick = null,
+                                    onToggleChecklistItem = { itemId -> onToggleChecklistItem(memo, itemId) },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+
+                    if (isJiggleEditMode && pinnedMemos.isNotEmpty() && unpinnedMemos.isNotEmpty()) {
+                        item(key = "unpinned_memo_list_hint") {
+                            Text(
+                                text = "常规随记（按更新时间排序 · 点左上角 📌 可升入置顶区）",
+                                fontSize = 11.5.sp,
+                                color = InkSecondary
+                            )
+                        }
+                    }
+
+                    items(unpinnedMemos, key = { it.id }) { memo ->
+                        UnpinnedJiggleWrapper(
+                            itemKey = memo.id,
+                            isEditMode = isJiggleEditMode,
+                            useApricotAccent = false,
+                            onPinClick = { onTogglePin(memo) },
+                            onMoreClick = { actionTarget = memo },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            MemoStickerItem(
+                                memo = memo,
+                                compactGrid = false,
+                                fixedSlotMode = false,
+                                onClick = { onOpenMemoEditor(memo) },
+                                onLongClick = {
+                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                    isJiggleEditMode = true
+                                },
+                                onToggleChecklistItem = { itemId -> onToggleChecklistItem(memo, itemId) }
+                            )
+                        }
                     }
                 }
             }
@@ -487,9 +646,11 @@ private fun EmptyMemoBlock(selectedFilter: String) {
 private fun MemoStickerItem(
     memo: MemoEntity,
     compactGrid: Boolean,
+    fixedSlotMode: Boolean = false,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    onToggleChecklistItem: (String) -> Unit
+    onLongClick: (() -> Unit)?,
+    onToggleChecklistItem: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val images = remember(memo.imagePathsJson) { memo.imagePaths() }
     val checklist = remember(memo.checklistJson) { memo.checklistItems() }
@@ -497,7 +658,7 @@ private fun MemoStickerItem(
     val timeFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.CHINA) }
 
     StickerCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         containerColor = paperBackgroundFor(memo.paperTone),
         borderColor = paperBorderFor(memo.paperTone, memo.isPinned),
         onClick = onClick,
@@ -513,7 +674,7 @@ private fun MemoStickerItem(
                     Text(
                         text = memo.title,
                         style = MaterialTheme.typography.titleSmall,
-                        maxLines = if (compactGrid) 2 else 1,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
@@ -530,11 +691,15 @@ private fun MemoStickerItem(
                     )
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(5.dp))
         }
 
         if (memo.isChecklist && checklist.isNotEmpty()) {
-            val maxPreview = if (compactGrid) 4 else 6
+            val maxPreview = when {
+                fixedSlotMode -> 2
+                compactGrid -> 4
+                else -> 6
+            }
             checklist.take(maxPreview).forEach { item ->
                 Row(
                     modifier = Modifier
@@ -583,12 +748,17 @@ private fun MemoStickerItem(
                 fontSize = 13.5.sp,
                 color = InkPrimary,
                 lineHeight = 20.sp,
-                maxLines = if (compactGrid) 6 else 4,
+                maxLines = when {
+                    fixedSlotMode && images.isNotEmpty() -> 1
+                    fixedSlotMode -> 3
+                    compactGrid -> 6
+                    else -> 4
+                },
                 overflow = TextOverflow.Ellipsis
             )
         }
 
-        if (images.isNotEmpty()) {
+        if (images.isNotEmpty() && (!fixedSlotMode || (!memo.isChecklist && memo.content.isBlank()))) {
             Spacer(Modifier.height(8.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

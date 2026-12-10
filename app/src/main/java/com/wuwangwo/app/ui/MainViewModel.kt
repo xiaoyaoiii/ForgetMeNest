@@ -140,6 +140,9 @@ class MainViewModel(private val repo: AppRepository) : ViewModel() {
         repo.toggleMemoChecklistItem(memo, itemId)
     }
     fun toggleMemoPin(memo: MemoEntity) = viewModelScope.launch { repo.toggleMemoPin(memo) }
+    fun reorderPinnedMemos(orderedIds: List<Long>) = viewModelScope.launch {
+        repo.reorderPinnedMemos(orderedIds)
+    }
     fun toggleMemoArchive(memo: MemoEntity) = viewModelScope.launch { repo.toggleMemoArchive(memo) }
     fun toggleMemoHidden(memo: MemoEntity) = viewModelScope.launch { repo.toggleMemoHidden(memo) }
     fun deleteMemo(memo: MemoEntity) = viewModelScope.launch { repo.deleteMemo(memo) }
@@ -149,6 +152,9 @@ class MainViewModel(private val repo: AppRepository) : ViewModel() {
     fun deleteDayBook(book: DayBookEntity) = viewModelScope.launch { repo.deleteDayBook(book) }
     fun saveDayEvent(event: DayEventEntity) = viewModelScope.launch { repo.saveDayEvent(event) }
     fun toggleDayPin(event: DayEventEntity) = viewModelScope.launch { repo.toggleDayPin(event) }
+    fun reorderPinnedDayEvents(orderedIds: List<Long>) = viewModelScope.launch {
+        repo.reorderPinnedDayEvents(orderedIds)
+    }
     fun toggleDayArchive(event: DayEventEntity) = viewModelScope.launch { repo.toggleDayArchive(event) }
     fun toggleDayHidden(event: DayEventEntity) = viewModelScope.launch { repo.toggleDayHidden(event) }
     fun deleteDayEvent(event: DayEventEntity) = viewModelScope.launch { repo.deleteDayEvent(event) }

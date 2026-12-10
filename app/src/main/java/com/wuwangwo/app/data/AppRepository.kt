@@ -1,6 +1,7 @@
 package com.wuwangwo.app.data
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.wuwangwo.app.util.LocalImageStorage
 import com.wuwangwo.app.util.PresetFestival
 import kotlinx.coroutines.flow.Flow
@@ -37,7 +38,14 @@ class AppRepository(
             }
         }
         val reminderChanged = old?.reminderAtMillis != memo.reminderAtMillis
+        val resolvedPinOrder = when {
+            !memo.isPinned -> 0
+            old != null && old.isPinned && old.pinOrder > 0 -> old.pinOrder
+            memo.pinOrder > 0 -> memo.pinOrder
+            else -> db.memoDao().getMaxPinOrder() + 1
+        }
         val normalized = memo.copy(
+            pinOrder = resolvedPinOrder,
             updatedAt = now,
             createdAt = if (memo.id == 0L) now else memo.createdAt,
             reminderDelivered = if (reminderChanged) false else memo.reminderDelivered
@@ -66,7 +74,23 @@ class AppRepository(
     }
 
     suspend fun toggleMemoPin(memo: MemoEntity) {
-        db.memoDao().update(memo.copy(isPinned = !memo.isPinned, updatedAt = System.currentTimeMillis()))
+        val nextPinned = !memo.isPinned
+        val nextOrder = if (nextPinned) db.memoDao().getMaxPinOrder() + 1 else 0
+        db.memoDao().update(
+            memo.copy(
+                isPinned = nextPinned,
+                pinOrder = nextOrder
+            )
+        )
+        AppSyncHooks.onMemosChanged?.invoke(appContext)
+    }
+
+    suspend fun reorderPinnedMemos(orderedIds: List<Long>) {
+        db.withTransaction {
+            orderedIds.forEachIndexed { index, id ->
+                db.memoDao().updatePinOrder(id, index + 1)
+            }
+        }
         AppSyncHooks.onMemosChanged?.invoke(appContext)
     }
 
@@ -112,7 +136,15 @@ class AppRepository(
 
     suspend fun saveDayEvent(event: DayEventEntity): Long {
         val now = System.currentTimeMillis()
+        val old = if (event.id > 0) db.dayEventDao().getById(event.id) else null
+        val resolvedPinOrder = when {
+            !event.isPinned -> 0
+            old != null && old.isPinned && old.pinOrder > 0 -> old.pinOrder
+            event.pinOrder > 0 -> event.pinOrder
+            else -> db.dayEventDao().getMaxPinOrder() + 1
+        }
         val normalized = event.copy(
+            pinOrder = resolvedPinOrder,
             createdAt = if (event.id == 0L) now else event.createdAt,
             updatedAt = now
         )
@@ -127,7 +159,23 @@ class AppRepository(
     }
 
     suspend fun toggleDayPin(event: DayEventEntity) {
-        db.dayEventDao().update(event.copy(isPinned = !event.isPinned, updatedAt = System.currentTimeMillis()))
+        val nextPinned = !event.isPinned
+        val nextOrder = if (nextPinned) db.dayEventDao().getMaxPinOrder() + 1 else 0
+        db.dayEventDao().update(
+            event.copy(
+                isPinned = nextPinned,
+                pinOrder = nextOrder
+            )
+        )
+        AppSyncHooks.onDaysChanged?.invoke(appContext)
+    }
+
+    suspend fun reorderPinnedDayEvents(orderedIds: List<Long>) {
+        db.withTransaction {
+            orderedIds.forEachIndexed { index, id ->
+                db.dayEventDao().updatePinOrder(id, index + 1)
+            }
+        }
         AppSyncHooks.onDaysChanged?.invoke(appContext)
     }
 
