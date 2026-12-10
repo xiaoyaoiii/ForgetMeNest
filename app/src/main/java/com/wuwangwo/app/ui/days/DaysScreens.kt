@@ -110,24 +110,18 @@ import java.time.LocalDate
 fun DaysTabScreen(
     books: List<DayBookEntity>,
     events: List<DayEventEntity>,
+    selectedBookId: Long,
+    onClearBookFilter: () -> Unit,
     isGridMode: Boolean,
     onToggleGridMode: () -> Unit,
-    onOpenSettings: () -> Unit,
     onOpenDayDetail: (DayEventEntity) -> Unit,
     onOpenDayEditor: (DayEventEntity?, Long?) -> Unit,
-    onOpenCalculator: () -> Unit,
-    onOpenFestivalLibrary: () -> Unit,
-    onSaveBook: (DayBookEntity) -> Unit,
-    onDeleteBook: (DayBookEntity) -> Unit,
     onTogglePin: (DayEventEntity) -> Unit,
     onToggleHidden: (DayEventEntity) -> Unit,
     onToggleArchive: (DayEventEntity) -> Unit,
     onDeleteEvent: (DayEventEntity) -> Unit
 ) {
     val today = remember { LocalDate.now() }
-    var selectedBookId by remember { mutableLongStateOf(-1L) } // -1=全部, -2=隐藏区, -3=归档
-    var editingBook by remember { mutableStateOf<DayBookEntity?>(null) }
-    var showBookDialog by remember { mutableStateOf(false) }
     var actionEvent by remember { mutableStateOf<DayEventEntity?>(null) }
 
     val activeEvents = remember(events) { events.filter { !it.isArchived && !it.isHidden } }
@@ -145,7 +139,6 @@ fun DaysTabScreen(
             .sortedWith(
                 compareByDescending<Pair<DayEventEntity, DayResolvedInfo>> { it.first.isPinned }
                     .thenBy { pair ->
-                        // 倒数未过期优先按剩余天数升序，正数纪念日其次
                         if (!pair.first.isCountUp && !pair.second.isPastCountdown) 0 else if (pair.first.isCountUp) 1 else 2
                     }
                     .thenBy { it.second.daysCount }
@@ -153,6 +146,14 @@ fun DaysTabScreen(
     }
 
     val bookMap = remember(books) { books.associateBy { it.id } }
+    val activeFilterName = remember(selectedBookId, bookMap) {
+        when (selectedBookId) {
+            -1L -> null
+            -2L -> "隐藏区"
+            -3L -> "已归档"
+            else -> bookMap[selectedBookId]?.name
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -160,7 +161,7 @@ fun DaysTabScreen(
             .background(CreamBg)
             .statusBarsPadding()
     ) {
-        // 顶部栏
+        // 顶部纯净标题栏
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -181,7 +182,7 @@ fun DaysTabScreen(
                     .background(WarmApricotSoft)
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
-                Text("日子", fontSize = 11.sp, color = WarmApricotDark, fontWeight = FontWeight.SemiBold)
+                Text("时光", fontSize = 11.sp, color = WarmApricotDark, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.weight(1f))
             IconButton(onClick = onToggleGridMode) {
@@ -191,114 +192,61 @@ fun DaysTabScreen(
                     tint = InkPrimary
                 )
             }
-            IconButton(onClick = onOpenSettings) {
-                Icon(Icons.Outlined.Settings, contentDescription = "设置", tint = InkPrimary)
-            }
         }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. 顶部横滑「倒数本」微卡通手账封面条（对应截图一）
-            item {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(vertical = 2.dp)
-                ) {
-                    item {
-                        DayBookCoverCard(
-                            title = "全部",
-                            count = activeEvents.size,
-                            iconKey = "STAR",
-                            accentKey = "BLUE",
-                            selected = selectedBookId == -1L,
-                            onClick = { selectedBookId = -1L }
+            // 仅当从「我的」点选了某个时光本或隐藏/归档时，展示一条轻量可关闭的筛选条；默认查看全部时零遮挡
+            if (activeFilterName != null) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(WarmApricotSoft)
+                            .border(1.dp, WarmApricotBorder, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "当前筛选：$activeFilterName（${filteredWithResolved.size} 项）",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = WarmApricotDark
                         )
-                    }
-                    items(books, key = { it.id }) { book ->
-                        val cnt = activeEvents.count { it.bookId == book.id }
-                        DayBookCoverCard(
-                            title = book.name,
-                            count = cnt,
-                            iconKey = book.iconKey,
-                            accentKey = book.accentKey,
-                            selected = selectedBookId == book.id,
-                            onClick = { selectedBookId = book.id },
-                            onLongClick = {
-                                editingBook = book
-                                showBookDialog = true
-                            }
-                        )
-                    }
-                    item {
-                        AddDayBookCoverCard(
-                            onClick = {
-                                editingBook = null
-                                showBookDialog = true
-                            }
+                        Text(
+                            text = "显示全部 ×",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ForgetBlueDark,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable(onClick = onClearBookFilter)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
             }
 
-            // 2. 快捷工具与隐藏/归档条（对应截图一工具区）
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CartoonPillChip(
-                        text = "日期计算器",
-                        selected = false,
-                        leadingIcon = Icons.Outlined.Calculate,
-                        onClick = onOpenCalculator
-                    )
-                    CartoonPillChip(
-                        text = "中国节日库",
-                        selected = false,
-                        useApricotAccent = true,
-                        leadingIcon = Icons.Outlined.Celebration,
-                        onClick = onOpenFestivalLibrary
-                    )
-                    if (hiddenEvents.isNotEmpty() || selectedBookId == -2L) {
-                        CartoonPillChip(
-                            text = "隐藏区 (${hiddenEvents.size})",
-                            selected = selectedBookId == -2L,
-                            useApricotAccent = true,
-                            leadingIcon = Icons.Outlined.VisibilityOff,
-                            onClick = { selectedBookId = if (selectedBookId == -2L) -1L else -2L }
-                        )
-                    }
-                    if (archivedEvents.isNotEmpty() || selectedBookId == -3L) {
-                        CartoonPillChip(
-                            text = "已归档 (${archivedEvents.size})",
-                            selected = selectedBookId == -3L,
-                            leadingIcon = Icons.Outlined.Archive,
-                            onClick = { selectedBookId = if (selectedBookId == -3L) -1L else -3L }
-                        )
-                    }
-                }
-            }
-
-            // 3. 日子卡片墙（双列翻页大数字卡）或清爽列表视图
+            // 纯粹清爽的时光卡片墙（双列翻页大数字卡）或列表视图
             if (filteredWithResolved.isEmpty()) {
                 item {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 40.dp, horizontal = 24.dp),
+                            .padding(vertical = 48.dp, horizontal = 24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         CozyNestIllustration(size = 92.dp)
                         Spacer(Modifier.height(10.dp))
-                        Text("还没有记录重要日子", style = MaterialTheme.typography.titleMedium)
+                        Text("还没有记录重要时光", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "点右下角「+」添加交往纪念日、农历生日或放假倒计时，也可以从上方「中国节日库」一键导入。",
+                            "点右下角「+ 记时光」添加纪念日、农历生日或倒数日，也可在「我的」打开中国节日库一键导入。",
                             fontSize = 12.5.sp,
                             color = InkSecondary,
                             textAlign = TextAlign.Center
@@ -346,24 +294,6 @@ fun DaysTabScreen(
                 }
             }
         }
-    }
-
-    if (showBookDialog) {
-        DayBookEditorDialog(
-            initial = editingBook,
-            onDismiss = { showBookDialog = false },
-            onSave = { saved ->
-                onSaveBook(saved)
-                showBookDialog = false
-            },
-            onDelete = editingBook?.takeIf { !it.isSystemDefault }?.let { target ->
-                {
-                    if (selectedBookId == target.id) selectedBookId = -1L
-                    onDeleteBook(target)
-                    showBookDialog = false
-                }
-            }
-        )
     }
 
     actionEvent?.let { target ->
@@ -476,7 +406,7 @@ private fun DayListRowCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DayBookEditorDialog(
+fun DayBookEditorDialog(
     initial: DayBookEntity?,
     onDismiss: () -> Unit,
     onSave: (DayBookEntity) -> Unit,
@@ -499,13 +429,13 @@ private fun DayBookEditorDialog(
         onDismissRequest = onDismiss,
         containerColor = CreamBg,
         shape = RoundedCornerShape(24.dp),
-        title = { Text(if (initial == null) "新建倒数本" else "编辑倒数本") },
+        title = { Text(if (initial == null) "新建时光本" else "编辑时光本") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("倒数本名称") },
+                    label = { Text("时光本名称") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -713,7 +643,7 @@ fun DayDetailScreen(
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", tint = InkPrimary)
             }
             Text(
-                text = "日子详情",
+                text = "时光详情",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f)
             )
@@ -821,7 +751,7 @@ fun DayDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(top = 4.dp)
                         ) {
-                            MiniInfoBadge("倒数本：$bookName", isApricot = event.isCountUp)
+                            MiniInfoBadge("时光本：$bookName", isApricot = event.isCountUp)
                             if (!event.isCountUp) {
                                 MiniInfoBadge("周期：${RepeatCycle.fromCode(event.repeatType).label}", isApricot = false)
                             } else if (event.includeStartDay) {
@@ -1080,7 +1010,7 @@ fun DayEditorScreen(
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", tint = InkPrimary)
             }
             Text(
-                text = if (initialEvent == null) "添加重要日子" else "编辑重要日子",
+                text = if (initialEvent == null) "记一段重要时光" else "编辑重要时光",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f)
             )
@@ -1264,8 +1194,8 @@ fun DayEditorScreen(
                 }
             }
 
-            // 4. 所属倒数本
-            Text("所属倒数本", fontSize = 12.5.sp, color = InkSecondary, fontWeight = FontWeight.SemiBold)
+            // 4. 所属时光本
+            Text("所属时光本", fontSize = 12.5.sp, color = InkSecondary, fontWeight = FontWeight.SemiBold)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)

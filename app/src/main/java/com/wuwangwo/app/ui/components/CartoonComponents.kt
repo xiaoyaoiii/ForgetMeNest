@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Book
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PushPin
@@ -361,6 +362,7 @@ fun QuoteSlipBanner(
     onOpenQuoteBox: () -> Unit,
     onShuffle: () -> Unit,
     onQuickAddQuote: () -> Unit,
+    onHideSlip: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.fillMaxWidth()) {
@@ -418,6 +420,23 @@ fun QuoteSlipBanner(
                         fontWeight = FontWeight.SemiBold,
                         color = ForgetBlueDark
                     )
+                }
+                if (onHideSlip != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(CreamSurfaceSubtle)
+                            .clickable(onClick = onHideSlip)
+                            .padding(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "隐藏小纸条",
+                            tint = InkSecondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                 }
             }
 
@@ -755,7 +774,7 @@ fun AddDayBookCoverCard(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "新倒数本",
+                text = "新时光本",
                 fontSize = 11.sp,
                 color = InkSecondary,
                 fontWeight = FontWeight.Medium

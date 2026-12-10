@@ -17,6 +17,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.content.FileProvider
+import com.wuwangwo.app.data.AppFontStyle
 import com.wuwangwo.app.data.QuoteEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -35,17 +36,22 @@ object PostcardGenerator {
      */
     suspend fun renderPostcard(
         quote: QuoteEntity,
-        includeNote: Boolean = true
+        includeNote: Boolean = true,
+        fontStyle: AppFontStyle = AppFontStyle.SERIF,
+        customFontPath: String = ""
     ): Bitmap = withContext(Dispatchers.Default) {
         val width = 1080
         val outerPad = 64f
         val cardPadH = 82f
         val textWidth = (width - outerPad * 2 - cardPadH * 2).toInt()
 
+        val normalTf = CustomFontManager.resolveAndroidTypeface(fontStyle, customFontPath, bold = false)
+        val boldTf = CustomFontManager.resolveAndroidTypeface(fontStyle, customFontPath, bold = true)
+
         val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF2F2B28.toInt()
             textSize = 44f
-            typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+            typeface = normalTf
         }
         val quoteLayout = StaticLayout.Builder
             .obtain(quote.content.trim(), 0, quote.content.trim().length, quotePaint, textWidth)
@@ -58,7 +64,7 @@ object PostcardGenerator {
         val attrPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF456B96.toInt()
             textSize = 30f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = boldTf
         }
         val attrLayout = if (attrText.isNotBlank()) {
             StaticLayout.Builder
@@ -73,6 +79,7 @@ object PostcardGenerator {
         val notePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF78716A.toInt()
             textSize = 27f
+            typeface = normalTf
         }
         val noteLayout = if (showNote) {
             val txt = "小记：$cleanNote"
@@ -208,7 +215,7 @@ object PostcardGenerator {
         val stampPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF5C88B8.toInt()
             textSize = 25f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = boldTf
         }
         canvas.drawText("勿忘窝 · 拾句签", cardRect.left + cardPadH + 44f, footerY, stampPaint)
 

@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.Checklist
@@ -155,9 +156,10 @@ fun MemoTabScreen(
     memos: List<MemoEntity>,
     bannerQuote: QuoteEntity?,
     isQuoteLocked: Boolean,
+    showQuoteSlip: Boolean,
     isGridMode: Boolean,
     onToggleGridMode: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onHideQuoteSlip: () -> Unit,
     onOpenQuoteBox: () -> Unit,
     onShuffleQuote: () -> Unit,
     onQuickAddQuote: () -> Unit,
@@ -227,9 +229,18 @@ fun MemoTabScreen(
                     .background(ForgetBlueSoft)
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
-                Text("备忘", fontSize = 11.sp, color = ForgetBlueDark, fontWeight = FontWeight.SemiBold)
+                Text("随记", fontSize = 11.sp, color = ForgetBlueDark, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.weight(1f))
+            if (!showQuoteSlip) {
+                IconButton(onClick = onOpenQuoteBox) {
+                    Icon(
+                        imageVector = Icons.Outlined.BookmarkBorder,
+                        contentDescription = "拾句盒",
+                        tint = ForgetBlueDark
+                    )
+                }
+            }
             IconButton(onClick = {
                 showSearch = !showSearch
                 if (!showSearch) searchQuery = ""
@@ -242,9 +253,6 @@ fun MemoTabScreen(
                     contentDescription = "切换视图",
                     tint = InkPrimary
                 )
-            }
-            IconButton(onClick = onOpenSettings) {
-                Icon(Icons.Outlined.Settings, contentDescription = "设置", tint = InkPrimary)
             }
         }
 
@@ -283,14 +291,15 @@ fun MemoTabScreen(
                 horizontalArrangement = Arrangement.spacedBy(11.dp),
                 verticalItemSpacing = 11.dp
             ) {
-                if (!showSearch) {
+                if (!showSearch && showQuoteSlip) {
                     item(span = StaggeredGridItemSpan.FullLine) {
                         QuoteSlipBanner(
                             quote = bannerQuote,
                             isLocked = isQuoteLocked,
                             onOpenQuoteBox = onOpenQuoteBox,
                             onShuffle = onShuffleQuote,
-                            onQuickAddQuote = onQuickAddQuote
+                            onQuickAddQuote = onQuickAddQuote,
+                            onHideSlip = onHideQuoteSlip
                         )
                     }
                 }
@@ -325,14 +334,15 @@ fun MemoTabScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
-                if (!showSearch) {
+                if (!showSearch && showQuoteSlip) {
                     item {
                         QuoteSlipBanner(
                             quote = bannerQuote,
                             isLocked = isQuoteLocked,
                             onOpenQuoteBox = onOpenQuoteBox,
                             onShuffle = onShuffleQuote,
-                            onQuickAddQuote = onQuickAddQuote
+                            onQuickAddQuote = onQuickAddQuote,
+                            onHideSlip = onHideQuoteSlip
                         )
                     }
                 }
@@ -406,7 +416,7 @@ private fun MemoFilterBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         CartoonPillChip(
-            text = "全部备忘",
+            text = "全部随记",
             selected = selectedFilter == "ACTIVE",
             onClick = { onSelect("ACTIVE") }
         )

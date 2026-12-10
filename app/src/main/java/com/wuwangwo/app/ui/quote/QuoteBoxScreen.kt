@@ -377,6 +377,7 @@ fun QuoteBoxScreen(
     postcardQuote?.let { target ->
         QuotePostcardDialog(
             quote = target,
+            prefs = prefs,
             onDismiss = { postcardQuote = null }
         )
     }
@@ -767,6 +768,7 @@ fun QuoteEditorDialog(
 @Composable
 private fun QuotePostcardDialog(
     quote: QuoteEntity,
+    prefs: UserPrefs,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -774,8 +776,13 @@ private fun QuotePostcardDialog(
     var includeNote by remember { mutableStateOf(quote.note.isNotBlank()) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(quote, includeNote) {
-        bitmap = PostcardGenerator.renderPostcard(quote, includeNote = includeNote)
+    LaunchedEffect(quote, includeNote, prefs.fontStyle, prefs.customFontPath) {
+        bitmap = PostcardGenerator.renderPostcard(
+            quote = quote,
+            includeNote = includeNote,
+            fontStyle = prefs.fontStyle,
+            customFontPath = prefs.customFontPath
+        )
     }
 
     AlertDialog(

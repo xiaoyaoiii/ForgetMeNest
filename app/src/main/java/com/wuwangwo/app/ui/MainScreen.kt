@@ -7,21 +7,23 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -31,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,9 +55,9 @@ import com.wuwangwo.app.ui.days.DaysTabScreen
 import com.wuwangwo.app.ui.days.FestivalLibraryScreen
 import com.wuwangwo.app.ui.memo.MemoEditorScreen
 import com.wuwangwo.app.ui.memo.MemoTabScreen
+import com.wuwangwo.app.ui.mine.MineTabScreen
 import com.wuwangwo.app.ui.quote.QuoteBoxScreen
 import com.wuwangwo.app.ui.quote.QuoteEditorDialog
-import com.wuwangwo.app.ui.settings.SettingsScreen
 import com.wuwangwo.app.ui.theme.CardWhite
 import com.wuwangwo.app.ui.theme.CreamBg
 import com.wuwangwo.app.ui.theme.ForgetBlue
@@ -81,7 +84,6 @@ private sealed interface SubRoute {
     data class DayEditor(val eventId: Long?, val defaultBookId: Long?) : SubRoute
     data object DateCalculator : SubRoute
     data object FestivalLibrary : SubRoute
-    data object Settings : SubRoute
 }
 
 @Composable
@@ -93,12 +95,12 @@ fun MainScreen(
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
 
-    var currentTab by rememberSaveable { mutableStateOf("MEMO") }
+    var currentTab by rememberSaveable { mutableStateOf("MEMO") } // MEMO(随记), DAYS(时光), MINE(我的)
     var hasAppliedInitialTab by rememberSaveable { mutableStateOf(false) }
+    var selectedDayBookId by rememberSaveable { mutableLongStateOf(-1L) } // -1=全部, -2=隐藏, -3=归档, >0=具体时光本
     var subRoute by remember { mutableStateOf<SubRoute>(SubRoute.None) }
     var showQuickQuoteDialog by remember { mutableStateOf(false) }
 
-    // 首次加载完用户偏好后定位默认首页
     LaunchedEffect(state.isReady, state.prefs.defaultTab) {
         if (state.isReady && !hasAppliedInitialTab) {
             currentTab = state.prefs.defaultTab
@@ -106,7 +108,6 @@ fun MainScreen(
         }
     }
 
-    // 处理桌面小组件 / 快捷方式 / 通知栏点击跳转
     LaunchedEffect(launchRequest, state.isReady) {
         val req = launchRequest ?: return@LaunchedEffect
         if (!state.isReady) return@LaunchedEffect
@@ -137,7 +138,6 @@ fun MainScreen(
         onConsumeLaunchRequest()
     }
 
-    // 子页面路由优先渲染
     when (val route = subRoute) {
         is SubRoute.MemoEditor -> {
             val existing = route.memoId?.let { id -> state.memos.firstOrNull { it.id == id } }
@@ -218,53 +218,42 @@ fun MainScreen(
             return
         }
 
-        SubRoute.Settings -> {
-            BackHandler { subRoute = SubRoute.None }
-            SettingsScreen(
-                prefs = state.prefs,
-                memoCount = state.memos.size,
-                dayCount = state.dayEvents.size,
-                quoteCount = state.quotes.size,
-                onBack = { subRoute = SubRoute.None },
-                onOpenQuoteBox = { subRoute = SubRoute.QuoteBox },
-                onChangeDefaultTab = { viewModel.setDefaultTab(it) }
-            )
-            return
-        }
-
         SubRoute.None -> Unit
     }
 
-    // 主界面：极简双 Tab 底栏 + 悬浮新建按钮
     Scaffold(
         containerColor = CreamBg,
         floatingActionButton = {
-            val isDays = currentTab == "DAYS"
-            ExtendedFloatingActionButton(
-                onClick = {
-                    if (isDays) {
-                        subRoute = SubRoute.DayEditor(null, null)
-                    } else {
-                        subRoute = SubRoute.MemoEditor(null)
-                    }
-                },
-                containerColor = if (isDays) WarmApricot else ForgetBlue,
-                contentColor = CardWhite,
-                shape = RoundedCornerShape(50),
-                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp)
-            ) {
-                Icon(Icons.Outlined.Add, contentDescription = null)
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    text = if (isDays) "记日子" else "记备忘",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
+            if (currentTab != "MINE") {
+                val isDays = currentTab == "DAYS"
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        if (isDays) {
+                            val defaultBook = selectedDayBookId.takeIf { it > 0 }
+                            subRoute = SubRoute.DayEditor(null, defaultBook)
+                        } else {
+                            subRoute = SubRoute.MemoEditor(null)
+                        }
+                    },
+                    containerColor = if (isDays) WarmApricot else ForgetBlue,
+                    contentColor = CardWhite,
+                    shape = RoundedCornerShape(50),
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp)
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = null)
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = if (isDays) "记时光" else "写随记",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
             }
         },
         bottomBar = {
             CartoonBottomBar(
                 currentTab = currentTab,
+                hasUpdateBadge = state.hasUpdateBadge,
                 onSelectTab = { currentTab = it }
             )
         }
@@ -274,54 +263,99 @@ fun MainScreen(
                 .fillMaxSize()
                 .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
-            if (currentTab == "DAYS") {
-                DaysTabScreen(
-                    books = state.dayBooks,
-                    events = state.dayEvents,
-                    isGridMode = state.prefs.dayGridMode,
-                    onToggleGridMode = { viewModel.toggleDayGridMode() },
-                    onOpenSettings = { subRoute = SubRoute.Settings },
-                    onOpenDayDetail = { subRoute = SubRoute.DayDetail(it.id) },
-                    onOpenDayEditor = { ev, bookId -> subRoute = SubRoute.DayEditor(ev?.id, bookId) },
-                    onOpenCalculator = { subRoute = SubRoute.DateCalculator },
-                    onOpenFestivalLibrary = { subRoute = SubRoute.FestivalLibrary },
-                    onSaveBook = { viewModel.saveDayBook(it) },
-                    onDeleteBook = { viewModel.deleteDayBook(it) },
-                    onTogglePin = { viewModel.toggleDayPin(it) },
-                    onToggleHidden = { viewModel.toggleDayHidden(it) },
-                    onToggleArchive = { viewModel.toggleDayArchive(it) },
-                    onDeleteEvent = { viewModel.deleteDayEvent(it) }
-                )
-            } else {
-                MemoTabScreen(
-                    memos = state.memos,
-                    bannerQuote = state.bannerQuote,
-                    isQuoteLocked = state.isQuoteLocked,
-                    isGridMode = state.prefs.memoGridMode,
-                    onToggleGridMode = { viewModel.toggleMemoGridMode() },
-                    onOpenSettings = { subRoute = SubRoute.Settings },
-                    onOpenQuoteBox = { subRoute = SubRoute.QuoteBox },
-                    onShuffleQuote = { viewModel.shuffleBannerQuote() },
-                    onQuickAddQuote = { showQuickQuoteDialog = true },
-                    onOpenMemoEditor = { memo -> subRoute = SubRoute.MemoEditor(memo?.id) },
-                    onToggleChecklistItem = { memo, itemId -> viewModel.toggleMemoChecklistItem(memo, itemId) },
-                    onTogglePin = { viewModel.toggleMemoPin(it) },
-                    onToggleArchive = { viewModel.toggleMemoArchive(it) },
-                    onToggleHidden = { viewModel.toggleMemoHidden(it) },
-                    onConvertToQuote = { memo ->
-                        val text = memo.content.ifBlank { memo.title }.trim()
-                        if (text.isNotEmpty()) {
-                            viewModel.saveQuote(
-                                QuoteEntity(
-                                    content = text,
-                                    source = if (memo.content.isNotBlank() && memo.title.isNotBlank()) memo.title else ""
+            when (currentTab) {
+                "DAYS" -> {
+                    DaysTabScreen(
+                        books = state.dayBooks,
+                        events = state.dayEvents,
+                        selectedBookId = selectedDayBookId,
+                        onClearBookFilter = { selectedDayBookId = -1L },
+                        isGridMode = state.prefs.dayGridMode,
+                        onToggleGridMode = { viewModel.toggleDayGridMode() },
+                        onOpenDayDetail = { subRoute = SubRoute.DayDetail(it.id) },
+                        onOpenDayEditor = { ev, bookId -> subRoute = SubRoute.DayEditor(ev?.id, bookId) },
+                        onTogglePin = { viewModel.toggleDayPin(it) },
+                        onToggleHidden = { viewModel.toggleDayHidden(it) },
+                        onToggleArchive = { viewModel.toggleDayArchive(it) },
+                        onDeleteEvent = { viewModel.deleteDayEvent(it) }
+                    )
+                }
+
+                "MINE" -> {
+                    MineTabScreen(
+                        prefs = state.prefs,
+                        memos = state.memos,
+                        dayBooks = state.dayBooks,
+                        dayEvents = state.dayEvents,
+                        quotes = state.quotes,
+                        hasUpdateBadge = state.hasUpdateBadge,
+                        selectedDayBookId = selectedDayBookId,
+                        onJumpToMemos = { currentTab = "MEMO" },
+                        onJumpToDaysWithFilter = { bookId ->
+                            selectedDayBookId = bookId
+                            currentTab = "DAYS"
+                        },
+                        onOpenQuoteBox = { subRoute = SubRoute.QuoteBox },
+                        onOpenCalculator = { subRoute = SubRoute.DateCalculator },
+                        onOpenFestivalLibrary = { subRoute = SubRoute.FestivalLibrary },
+                        onSaveDayBook = { viewModel.saveDayBook(it) },
+                        onDeleteDayBook = { target ->
+                            if (selectedDayBookId == target.id) selectedDayBookId = -1L
+                            viewModel.deleteDayBook(target)
+                        },
+                        onUpdateProfile = { nick, bio -> viewModel.updateProfile(nick, bio) },
+                        onSetAvatarSpec = { viewModel.setAvatarSpec(it) },
+                        onSetShowQuoteSlip = { viewModel.setShowQuoteSlip(it) },
+                        onSetFontStyle = { viewModel.setFontStyle(it) },
+                        onSetFontScale = { viewModel.setFontScale(it) },
+                        onSetCustomFont = { path, name -> viewModel.setCustomFont(path, name) },
+                        onClearCustomFont = { viewModel.clearCustomFont() },
+                        onChangeDefaultTab = { viewModel.setDefaultTab(it) },
+                        onSetPreferMirrorFirst = { viewModel.setPreferMirrorFirst(it) },
+                        onSetDailySilentCheck = { viewModel.setDailySilentUpdateCheck(it) },
+                        onRecordUpdateResult = { viewModel.recordUpdateResult(it) }
+                    )
+                }
+
+                else -> {
+                    MemoTabScreen(
+                        memos = state.memos,
+                        bannerQuote = state.bannerQuote,
+                        isQuoteLocked = state.isQuoteLocked,
+                        showQuoteSlip = state.prefs.showQuoteSlip,
+                        isGridMode = state.prefs.memoGridMode,
+                        onToggleGridMode = { viewModel.toggleMemoGridMode() },
+                        onHideQuoteSlip = {
+                            viewModel.setShowQuoteSlip(false)
+                            Toast.makeText(
+                                context,
+                                "已收起小纸条，顶栏保留了书签入口，可在「我的-设置」重开",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        onOpenQuoteBox = { subRoute = SubRoute.QuoteBox },
+                        onShuffleQuote = { viewModel.shuffleBannerQuote() },
+                        onQuickAddQuote = { showQuickQuoteDialog = true },
+                        onOpenMemoEditor = { memo -> subRoute = SubRoute.MemoEditor(memo?.id) },
+                        onToggleChecklistItem = { memo, itemId -> viewModel.toggleMemoChecklistItem(memo, itemId) },
+                        onTogglePin = { viewModel.toggleMemoPin(it) },
+                        onToggleArchive = { viewModel.toggleMemoArchive(it) },
+                        onToggleHidden = { viewModel.toggleMemoHidden(it) },
+                        onConvertToQuote = { memo ->
+                            val text = memo.content.ifBlank { memo.title }.trim()
+                            if (text.isNotEmpty()) {
+                                viewModel.saveQuote(
+                                    QuoteEntity(
+                                        content = text,
+                                        source = if (memo.content.isNotBlank() && memo.title.isNotBlank()) memo.title else ""
+                                    )
                                 )
-                            )
-                            Toast.makeText(context, "已摘录进「拾句盒」", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onDeleteMemo = { viewModel.deleteMemo(it) }
-                )
+                                Toast.makeText(context, "已摘录进「拾句盒」", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onDeleteMemo = { viewModel.deleteMemo(it) }
+                    )
+                }
             }
         }
     }
@@ -342,6 +376,7 @@ fun MainScreen(
 @Composable
 private fun CartoonBottomBar(
     currentTab: String,
+    hasUpdateBadge: Boolean,
     onSelectTab: (String) -> Unit
 ) {
     Box(
@@ -350,28 +385,40 @@ private fun CartoonBottomBar(
             .background(CardWhite)
             .border(width = 1.dp, color = WarmOutline)
             .navigationBarsPadding()
-            .padding(horizontal = 28.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             BottomTabPill(
-                title = "备忘",
+                title = "随记",
                 icon = Icons.Outlined.EditNote,
                 selected = currentTab == "MEMO",
                 activeBg = ForgetBlueSoft,
                 activeFg = ForgetBlueDark,
+                showDot = false,
                 onClick = { onSelectTab("MEMO") },
                 modifier = Modifier.weight(1f)
             )
             BottomTabPill(
-                title = "日子",
+                title = "时光",
                 icon = Icons.Outlined.CalendarMonth,
                 selected = currentTab == "DAYS",
                 activeBg = WarmApricotSoft,
                 activeFg = WarmApricotDark,
+                showDot = false,
                 onClick = { onSelectTab("DAYS") },
+                modifier = Modifier.weight(1f)
+            )
+            BottomTabPill(
+                title = "我的",
+                icon = Icons.Outlined.PersonOutline,
+                selected = currentTab == "MINE",
+                activeBg = ForgetBlueSoft,
+                activeFg = ForgetBlueDark,
+                showDot = hasUpdateBadge,
+                onClick = { onSelectTab("MINE") },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -385,6 +432,7 @@ private fun BottomTabPill(
     selected: Boolean,
     activeBg: Color,
     activeFg: Color,
+    showDot: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -397,16 +445,27 @@ private fun BottomTabPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = title,
-            tint = if (selected) activeFg else InkSecondary,
-            modifier = Modifier.size(21.dp)
-        )
-        Spacer(Modifier.width(6.dp))
+        Box {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = if (selected) activeFg else InkSecondary,
+                modifier = Modifier.size(21.dp)
+            )
+            if (showDot) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 3.dp, y = (-2).dp)
+                        .size(6.dp)
+                        .background(ForgetBlue, CircleShape)
+                )
+            }
+        }
+        Spacer(Modifier.width(5.dp))
         Text(
             text = title,
-            fontSize = 14.sp,
+            fontSize = 13.5.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) activeFg else InkSecondary
         )

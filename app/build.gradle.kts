@@ -28,7 +28,7 @@ fun computeSemanticVersionCode(verName: String): Int {
     return (major * 10000 + minor * 100 + patch).coerceAtLeast(1)
 }
 
-val appVersionName = "V1.0.0"
+val appVersionName = "V1.1.0"
 val appVersionCode = computeSemanticVersionCode(appVersionName)
 
 val keystoreProps = Properties().apply {

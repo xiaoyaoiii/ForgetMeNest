@@ -27,12 +27,15 @@ import java.util.zip.ZipOutputStream
 
 @Serializable
 data class BackupPayload(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val appVersion: String = BuildConfig.VERSION_NAME,
     val exportedAt: Long = System.currentTimeMillis(),
     val defaultTab: String = "MEMO",
     val memoGridMode: Boolean = true,
     val dayGridMode: Boolean = true,
+    val showQuoteSlip: Boolean = true,
+    val userNickname: String = "小窝主人",
+    val userBio: String = "把温柔的日常与时光，轻轻收进窝里",
     val memos: List<MemoEntity> = emptyList(),
     val dayBooks: List<DayBookEntity> = emptyList(),
     val dayEvents: List<DayEventEntity> = emptyList(),
@@ -73,6 +76,9 @@ object BackupManager {
                 defaultTab = prefs.defaultTab,
                 memoGridMode = prefs.memoGridMode,
                 dayGridMode = prefs.dayGridMode,
+                showQuoteSlip = prefs.showQuoteSlip,
+                userNickname = prefs.userNickname,
+                userBio = prefs.userBio,
                 memos = memos,
                 dayBooks = books,
                 dayEvents = events,
@@ -186,6 +192,8 @@ object BackupManager {
                     prefsRepo.setDefaultTab(data.defaultTab)
                     prefsRepo.setMemoGridMode(data.memoGridMode)
                     prefsRepo.setDayGridMode(data.dayGridMode)
+                    prefsRepo.setShowQuoteSlip(data.showQuoteSlip)
+                    prefsRepo.updateProfile(data.userNickname, data.userBio)
                     prefsRepo.setPinnedQuoteId(-1L)
                 } else {
                     // 合并模式：保留现有记录，按书名合并倒数本并重新映射新主键

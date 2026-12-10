@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -30,7 +31,12 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            WuWangWoTheme {
+            val state by viewModel.uiState.collectAsState()
+            WuWangWoTheme(
+                fontStyle = state.prefs.fontStyle,
+                fontScale = state.prefs.fontScale,
+                customFontPath = state.prefs.customFontPath
+            ) {
                 MainScreen(
                     viewModel = viewModel,
                     launchRequest = launchRequest,
