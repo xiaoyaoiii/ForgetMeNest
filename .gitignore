@@ -1,0 +1,28 @@
+# Gradle & Android build outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+app/schemas/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local machine SDK & private signing configuration
+local.properties
+keystore.properties
+/本地签名密钥备份*/
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Keystores (never commit private signing keys to public repo)
+*.jks
+*.keystore
+
+# OS temporary files
+.DS_Store
+Thumbs.db

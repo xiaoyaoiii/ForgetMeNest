@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_memo"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_new_memo"
+        android:shortcutLongLabel="@string/shortcut_new_memo">
+        <intent
+            android:action="com.wuwangwo.app.ACTION_QUICK_CREATE"
+            android:targetPackage="com.wuwangwo.app"
+            android:targetClass="com.wuwangwo.app.MainActivity">
+            <extra android:name="quick_type" android:value="memo" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_day"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_new_day"
+        android:shortcutLongLabel="@string/shortcut_new_day">
+        <intent
+            android:action="com.wuwangwo.app.ACTION_QUICK_CREATE"
+            android:targetPackage="com.wuwangwo.app"
+            android:targetClass="com.wuwangwo.app.MainActivity">
+            <extra android:name="quick_type" android:value="day" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_quote"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_new_quote"
+        android:shortcutLongLabel="@string/shortcut_new_quote">
+        <intent
+            android:action="com.wuwangwo.app.ACTION_QUICK_CREATE"
+            android:targetPackage="com.wuwangwo.app"
+            android:targetClass="com.wuwangwo.app.MainActivity">
+            <extra android:name="quick_type" android:value="quote" />
+        </intent>
+    </shortcut>
+</shortcuts>

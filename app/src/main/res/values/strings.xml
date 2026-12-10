@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">勿忘窝</string>
+    <string name="widget_day_name">勿忘窝 · 重要日子</string>
+    <string name="widget_day_desc">在桌面展示倒数日或纪念日翻页卡片</string>
+    <string name="widget_memo_name">勿忘窝 · 置顶备忘</string>
+    <string name="widget_memo_desc">在桌面展示置顶备忘与待办清单快捷卡</string>
+    <string name="shortcut_new_memo">随手记备忘</string>
+    <string name="shortcut_new_day">添加重要日子</string>
+    <string name="shortcut_new_quote">拾一句好话</string>
+</resources>

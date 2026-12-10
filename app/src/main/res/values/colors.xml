@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cream_bg">#FAF8F4</color>
+    <color name="card_white">#FFFFFF</color>
+    <color name="forget_blue">#5C88B8</color>
+    <color name="forget_blue_soft">#EAF1F8</color>
+    <color name="warm_apricot">#E09A6B</color>
+    <color name="warm_apricot_soft">#FDF2E9</color>
+    <color name="warm_border">#E6E0D6</color>
+    <color name="ink_primary">#2F2B28</color>
+    <color name="ink_secondary">#78716A</color>
+</resources>
