@@ -106,7 +106,8 @@ object ReminderScheduler {
         val remindTime = LocalTime.of(event.remindHour.coerceIn(0, 23), event.remindMinute.coerceIn(0, 59))
 
         val targetPair: Pair<LocalDate, String>? = if (!event.isCountUp) {
-            val nextDate = ChineseLunarCalendar.resolveNextCountdownDate(
+                val nextDate = ChineseLunarCalendar.resolveNextCountdownDate(
+                title = event.title,
                 isLunar = event.isLunar,
                 baseSolarDate = LocalDate.ofEpochDay(event.solarEpochDay),
                 lunarYear = event.lunarYear,

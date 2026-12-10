@@ -1,12 +1,12 @@
 package com.wuwangwo.app.util
 
-import android.icu.util.Calendar
-import android.icu.util.ChineseCalendar
-import android.icu.util.TimeZone
+import com.nlf.calendar.Lunar
+import com.nlf.calendar.LunarMonth
+import com.nlf.calendar.LunarYear
+import com.nlf.calendar.Solar
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
@@ -22,10 +22,10 @@ data class LunarDate(
     fun monthText(): String = ChineseLunarCalendar.lunarMonthText(lunarMonth, isLeapMonth)
     fun dayText(): String = ChineseLunarCalendar.lunarDayText(lunarDay)
 
-    /** 形如：丙午(2026) 腊月 廿四 */
+    /** 形如：丙午(2026) 腊月 廿九 */
     fun formatFull(): String = "${ganzhiYear()}($lunarYear) ${monthText()} ${dayText()}"
 
-    /** 形如：腊月廿四 */
+    /** 形如：正月初一 / 腊月廿九 */
     fun formatShort(): String = "${monthText()}${dayText()}"
 }
 
@@ -45,7 +45,7 @@ data class DayResolvedInfo(
     val targetSolarDate: LocalDate,
     val targetLunarDate: LunarDate,
     val daysCount: Long,
-    val headerLabel: String, // 例如 "元旦还有" / "交往已经" / "就是今天"
+    val headerLabel: String,
     val isToday: Boolean,
     val isPastCountdown: Boolean,
     val footerDateText: String
@@ -56,13 +56,14 @@ data class MilestoneItem(
     val daysOffset: Long,
     val targetDate: LocalDate,
     val targetLunar: LunarDate,
-    val remainingDays: Long // >=0 表示还有多少天，<0 表示已过去多少天
+    val remainingDays: Long
 )
 
+/**
+ * 基于紫金山天文台《中国天文年历》与国家标准 GB/T 33661-2017（6tail/lunar 权威历算数据）
+ * 精确处理定朔（如 2027-02-06 23:56 合朔 → 2026腊月小29天、2027-02-05除夕、2027-02-06春节）、闰月与二十四节气。
+ */
 object ChineseLunarCalendar {
-
-    private val SHANGHAI_ICU_TZ: TimeZone = TimeZone.getTimeZone("Asia/Shanghai")
-    private val SHANGHAI_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
 
     private val TIANGAN = arrayOf("甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸")
     private val DIZHI = arrayOf("子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥")
@@ -80,18 +81,6 @@ object ChineseLunarCalendar {
     )
 
     private val SOLAR_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-M-d")
-
-    // 使用已知锚点 2000-02-05（庚辰年正月初一）自动校准 ICU EXTENDED_YEAR 偏移量
-    private val EXTENDED_YEAR_OFFSET: Int by lazy {
-        val anchorMillis = LocalDate.of(2000, 2, 5)
-            .atTime(12, 0)
-            .atZone(SHANGHAI_ZONE)
-            .toInstant()
-            .toEpochMilli()
-        val cal = ChineseCalendar(SHANGHAI_ICU_TZ)
-        cal.timeInMillis = anchorMillis
-        cal.get(Calendar.EXTENDED_YEAR) - 2000
-    }
 
     fun ganzhiOfYear(lunarYear: Int): String {
         val tg = (lunarYear - 4).mod(10)
@@ -122,18 +111,18 @@ object ChineseLunarCalendar {
         DayOfWeek.SUNDAY -> "星期日"
     }
 
+    /**
+     * 公历转农历（严格遵循紫金山天文台定朔与置闰）
+     */
     fun solarToLunar(date: LocalDate): LunarDate {
-        val millis = date.atTime(12, 0).atZone(SHANGHAI_ZONE).toInstant().toEpochMilli()
-        val cal = ChineseCalendar(SHANGHAI_ICU_TZ)
-        cal.timeInMillis = millis
-        val year = cal.get(Calendar.EXTENDED_YEAR) - EXTENDED_YEAR_OFFSET
-        val month = cal.get(Calendar.MONTH) + 1
-        val isLeap = cal.get(Calendar.IS_LEAP_MONTH) == 1
-        val day = cal.get(Calendar.DAY_OF_MONTH)
+        val lunar = Solar.fromYmd(date.year, date.monthValue, date.dayOfMonth).lunar
+        val rawMonth = lunar.month
+        val isLeap = rawMonth < 0
+        val absMonth = abs(rawMonth).coerceIn(1, 12)
         return LunarDate(
-            lunarYear = year,
-            lunarMonth = month.coerceIn(1, 12),
-            lunarDay = day.coerceIn(1, 30),
+            lunarYear = lunar.year,
+            lunarMonth = absMonth,
+            lunarDay = lunar.day.coerceIn(1, 30),
             isLeapMonth = isLeap
         )
     }
@@ -142,42 +131,27 @@ object ChineseLunarCalendar {
      * 查询某农历年的闰月月份（1..12），无闰月返回 0
      */
     fun getLeapMonthOfYear(lunarYear: Int): Int {
-        for (m in 1..12) {
-            val cal = ChineseCalendar(SHANGHAI_ICU_TZ)
-            cal.clear()
-            cal.set(Calendar.EXTENDED_YEAR, lunarYear + EXTENDED_YEAR_OFFSET)
-            cal.set(Calendar.MONTH, m - 1)
-            cal.set(Calendar.IS_LEAP_MONTH, 1)
-            cal.set(Calendar.DAY_OF_MONTH, 1)
-            val resolvedMonth = cal.get(Calendar.MONTH) + 1
-            val resolvedLeap = cal.get(Calendar.IS_LEAP_MONTH) == 1
-            if (resolvedLeap && resolvedMonth == m) {
-                return m
-            }
-        }
-        return 0
+        return runCatching {
+            LunarYear.fromYear(lunarYear).leapMonth
+        }.getOrDefault(0).coerceIn(0, 12)
     }
 
     /**
-     * 查询指定农历年月的实际天数（29 或 30）
+     * 查询指定农历年月的实际准确天数（29 或 30）
      */
     fun getLunarMonthDays(lunarYear: Int, lunarMonth: Int, isLeapMonth: Boolean): Int {
-        val actualLeap = isLeapMonth && (getLeapMonthOfYear(lunarYear) == lunarMonth)
-        val cal = ChineseCalendar(SHANGHAI_ICU_TZ)
-        cal.clear()
-        cal.set(Calendar.EXTENDED_YEAR, lunarYear + EXTENDED_YEAR_OFFSET)
-        cal.set(Calendar.MONTH, (lunarMonth - 1).coerceIn(0, 11))
-        cal.set(Calendar.IS_LEAP_MONTH, if (actualLeap) 1 else 0)
-        cal.set(Calendar.DAY_OF_MONTH, 1)
-        // 验证次月1日与当月1日差值以确保 29/30 天严格准确
-        val startDate = Instant.ofEpochMilli(cal.timeInMillis).atZone(SHANGHAI_ZONE).toLocalDate()
-        cal.add(Calendar.MONTH, 1)
-        val nextMonthStart = Instant.ofEpochMilli(cal.timeInMillis).atZone(SHANGHAI_ZONE).toLocalDate()
-        return ChronoUnit.DAYS.between(startDate, nextMonthStart).toInt().coerceIn(29, 30)
+        val safeMonth = lunarMonth.coerceIn(1, 12)
+        val actualLeap = isLeapMonth && (getLeapMonthOfYear(lunarYear) == safeMonth)
+        val signedMonth = if (actualLeap) -safeMonth else safeMonth
+        return runCatching {
+            LunarMonth.fromYm(lunarYear, signedMonth)?.dayCount ?: 29
+        }.getOrDefault(29).coerceIn(29, 30)
     }
 
     /**
-     * 农历转公历：若当年无对应闰月则自动回退到同月平月；若小月只有29天则将30日自动对齐至29日（如除夕）
+     * 农历转公历：
+     * 1. 若当年无对应闰月，自动回退至同月平月；
+     * 2. 若当年该月为小月（29天，如 2026丙午年腊月），传入 30 日（如除夕“腊月三十”）会自动精准对齐到 29 日（2027-02-05 腊月廿九），绝不越界到次月初一！
      */
     fun lunarToSolar(
         lunarYear: Int,
@@ -187,25 +161,63 @@ object ChineseLunarCalendar {
     ): LocalDate {
         val safeMonth = lunarMonth.coerceIn(1, 12)
         val actualLeap = isLeapMonth && (getLeapMonthOfYear(lunarYear) == safeMonth)
+        val signedMonth = if (actualLeap) -safeMonth else safeMonth
         val maxDays = getLunarMonthDays(lunarYear, safeMonth, actualLeap)
         val safeDay = lunarDay.coerceIn(1, maxDays)
 
-        val cal = ChineseCalendar(SHANGHAI_ICU_TZ)
-        cal.clear()
-        cal.set(Calendar.EXTENDED_YEAR, lunarYear + EXTENDED_YEAR_OFFSET)
-        cal.set(Calendar.MONTH, safeMonth - 1)
-        cal.set(Calendar.IS_LEAP_MONTH, if (actualLeap) 1 else 0)
-        cal.set(Calendar.DAY_OF_MONTH, safeDay)
-        cal.set(Calendar.HOUR_OF_DAY, 12)
-        return Instant.ofEpochMilli(cal.timeInMillis).atZone(SHANGHAI_ZONE).toLocalDate()
+        val solar = Lunar.fromYmd(lunarYear, signedMonth, safeDay).solar
+        return LocalDate.of(solar.year, solar.month, solar.day)
     }
+
+    /**
+     * 精确查询指定公历年的二十四节气日期（如 "清明"、"冬至"）
+     */
+    fun findSolarTermDateInYear(solarYear: Int, termName: String): LocalDate? {
+        val searchRange = when (termName) {
+            "清明" -> 4 to (3..6)
+            "冬至" -> 12 to (20..23)
+            else -> null
+        }
+        if (searchRange != null) {
+            val (month, days) = searchRange
+            for (d in days) {
+                val s = Solar.fromYmd(solarYear, month, d)
+                if (s.lunar.jieQi == termName) {
+                    return LocalDate.of(solarYear, month, d)
+                }
+            }
+        }
+        return runCatching {
+            val table = Lunar.fromYmd(solarYear, 6, 1).jieQiTable
+            table[termName]?.let { LocalDate.of(it.year, it.month, it.day) }
+        }.getOrNull()
+    }
+
+    fun formatSolarCompact(date: LocalDate): String = date.format(SOLAR_FMT)
 
     fun formatSolarWithWeekday(date: LocalDate): String =
         "${date.format(SOLAR_FMT)} ${weekdayText(date)}"
 
     /**
-     * 根据基础事件配置解析展示用目标日期、剩余/已过天数与页脚文案
+     * 主页卡片底栏格式：农历事件直观同显「公历 · 简明农历」（如 2027-2-6 · 正月初一），一眼核对无误
      */
+    fun formatCardFooter(solarDate: LocalDate, lunarDate: LunarDate, isLunarEvent: Boolean): String {
+        return if (isLunarEvent) {
+            "${formatSolarCompact(solarDate)} · ${lunarDate.formatShort()}"
+        } else {
+            formatSolarWithWeekday(solarDate)
+        }
+    }
+
+    private fun solarTermKeyForTitle(title: String, isLunar: Boolean): String? {
+        if (isLunar) return null
+        return when (title.trim()) {
+            "清明", "清明节" -> "清明"
+            "冬至", "冬至节" -> "冬至"
+            else -> null
+        }
+    }
+
     fun resolveDayEvent(
         title: String,
         isCountUp: Boolean,
@@ -233,7 +245,7 @@ object ChineseLunarCalendar {
             }
             val startLunar = solarToLunar(startSolar)
             val header = if (rawDiff >= 0) "${title}已经" else "距离${title}还有"
-            val footer = if (isLunar) startLunar.formatFull() else formatSolarWithWeekday(startSolar)
+            val footer = formatCardFooter(startSolar, startLunar, isLunar)
             return DayResolvedInfo(
                 targetSolarDate = startSolar,
                 targetLunarDate = startLunar,
@@ -245,6 +257,7 @@ object ChineseLunarCalendar {
             )
         } else {
             val effectiveSolar = resolveNextCountdownDate(
+                title = title,
                 isLunar = isLunar,
                 baseSolarDate = baseSolarDate,
                 lunarYear = lunarYear,
@@ -261,7 +274,7 @@ object ChineseLunarCalendar {
                 diff == 0L -> "${title}就是今天"
                 else -> "${title}已过"
             }
-            val footer = if (isLunar) targetLunar.formatFull() else formatSolarWithWeekday(effectiveSolar)
+            val footer = formatCardFooter(effectiveSolar, targetLunar, isLunar)
             return DayResolvedInfo(
                 targetSolarDate = effectiveSolar,
                 targetLunarDate = targetLunar,
@@ -282,8 +295,19 @@ object ChineseLunarCalendar {
         lunarDay: Int,
         isLeapMonth: Boolean,
         repeatCycle: RepeatCycle,
-        today: LocalDate = LocalDate.now()
+        today: LocalDate = LocalDate.now(),
+        title: String = ""
     ): LocalDate {
+        val termName = solarTermKeyForTitle(title, isLunar)
+        if (termName != null && repeatCycle == RepeatCycle.YEARLY) {
+            for (y in today.year..(today.year + 3)) {
+                val termDate = findSolarTermDateInYear(y, termName)
+                if (termDate != null && !termDate.isBefore(today)) {
+                    return termDate
+                }
+            }
+        }
+
         val initialDate = if (isLunar) {
             lunarToSolar(lunarYear, lunarMonth, lunarDay, isLeapMonth)
         } else {
@@ -319,7 +343,7 @@ object ChineseLunarCalendar {
                     initialDate
                 } else {
                     val targetDom = baseSolarDate.dayOfMonth
-                    var ym = java.time.YearMonth.from(today)
+                    var ym = YearMonth.from(today)
                     repeat(24) {
                         val candidate = ym.atDay(minOf(targetDom, ym.lengthOfMonth()))
                         if (!candidate.isBefore(today)) return candidate
@@ -338,7 +362,7 @@ object ChineseLunarCalendar {
                     lunarToSolar(todayLunar.lunarYear + 1, lunarMonth, lunarDay, isLeapMonth)
                 } else {
                     for (y in today.year..(today.year + 4)) {
-                        val ym = java.time.YearMonth.of(y, baseSolarDate.month)
+                        val ym = YearMonth.of(y, baseSolarDate.month)
                         val candidate = ym.atDay(minOf(baseSolarDate.dayOfMonth, ym.lengthOfMonth()))
                         if (!candidate.isBefore(today)) return candidate
                     }
@@ -348,9 +372,6 @@ object ChineseLunarCalendar {
         }
     }
 
-    /**
-     * 为正数纪念日（如交往、入职、出生）生成精选里程碑时间轴
-     */
     fun buildMilestones(
         startSolarDate: LocalDate,
         includeStartDay: Boolean,
@@ -387,10 +408,9 @@ object ChineseLunarCalendar {
                 )
             )
         }
-        // 加入 1 ~ 15 周年及下一个即将到来的周年
         val maxYears = maxOf(10, (today.year - startSolarDate.year) + 3)
         for (yr in 1..maxYears) {
-            val ym = java.time.YearMonth.of(startSolarDate.year + yr, startSolarDate.month)
+            val ym = YearMonth.of(startSolarDate.year + yr, startSolarDate.month)
             val date = ym.atDay(minOf(startSolarDate.dayOfMonth, ym.lengthOfMonth()))
             val totalDays = ChronoUnit.DAYS.between(startSolarDate, date) + if (includeStartDay) 1L else 0L
             val rem = ChronoUnit.DAYS.between(today, date)

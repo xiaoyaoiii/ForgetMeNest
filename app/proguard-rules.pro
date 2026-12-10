@@ -9,3 +9,6 @@
     @kotlinx.serialization.Serializable <fields>;
     public static ** Companion;
 }
+
+# Keep 6tail lunar calendar astronomical tables intact under R8
+-keep class com.nlf.calendar.** { *; }

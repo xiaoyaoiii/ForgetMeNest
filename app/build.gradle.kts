@@ -28,7 +28,7 @@ fun computeSemanticVersionCode(verName: String): Int {
     return (major * 10000 + minor * 100 + patch).coerceAtLeast(1)
 }
 
-val appVersionName = "V1.2.0"
+val appVersionName = "V1.2.1"
 val appVersionCode = computeSemanticVersionCode(appVersionName)
 
 val keystoreProps = Properties().apply {
@@ -175,6 +175,7 @@ dependencies {
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("cn.6tail:lunar:1.7.8")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
