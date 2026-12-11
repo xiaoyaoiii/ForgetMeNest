@@ -5,8 +5,10 @@
     android:targetCellWidth="2"
     android:targetCellHeight="2"
     android:updatePeriodMillis="1800000"
-    android:initialLayout="@layout/widget_day_card"
+    android:initialLayout="@layout/widget_canvas_host"
+    android:previewImage="@drawable/preview_widget_day"
     android:configure="com.wuwangwo.app.widget.DayWidgetConfigActivity"
+    android:widgetFeatures="reconfigurable"
     android:description="@string/widget_day_desc"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen" />

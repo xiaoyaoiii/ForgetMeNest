@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.wuwangwo.app.widget.WidgetUpdater
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -82,6 +83,7 @@ class PreferencesRepository(private val context: Context) {
         val DAILY_SILENT_CHECK = booleanPreferencesKey("daily_silent_update_check")
         val LAST_SILENT_CHECK_DAY = longPreferencesKey("last_silent_check_epoch_day")
         val DISCOVERED_REMOTE_VER = stringPreferencesKey("discovered_remote_version")
+        val PENDING_PIN_WIDGET_DAY_ID = longPreferencesKey("pending_pin_widget_day_id")
 
         fun widgetDayKey(appWidgetId: Int) = longPreferencesKey("widget_day_$appWidgetId")
     }
@@ -140,10 +142,12 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setPinnedQuoteId(quoteId: Long) {
         context.dataStore.edit { it[Keys.PINNED_QUOTE_ID] = quoteId }
+        WidgetUpdater.refreshAllAsync(context)
     }
 
     suspend fun setQuoteStarredOnly(starredOnly: Boolean) {
         context.dataStore.edit { it[Keys.QUOTE_STARRED_ONLY] = starredOnly }
+        WidgetUpdater.refreshAllAsync(context)
     }
 
     suspend fun setShowQuoteSlip(show: Boolean) {
@@ -163,6 +167,7 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setFontStyle(style: AppFontStyle) {
         context.dataStore.edit { it[Keys.FONT_STYLE] = style.key }
+        WidgetUpdater.refreshAllAsync(context)
     }
 
     suspend fun setFontScale(scale: AppFontScale) {
@@ -175,6 +180,7 @@ class PreferencesRepository(private val context: Context) {
             it[Keys.CUSTOM_FONT_NAME] = displayName
             it[Keys.FONT_STYLE] = AppFontStyle.CUSTOM.key
         }
+        WidgetUpdater.refreshAllAsync(context)
     }
 
     suspend fun clearCustomFont() {
@@ -185,6 +191,7 @@ class PreferencesRepository(private val context: Context) {
                 it[Keys.FONT_STYLE] = AppFontStyle.SANS.key
             }
         }
+        WidgetUpdater.refreshAllAsync(context)
     }
 
     suspend fun setPreferMirrorFirst(prefer: Boolean) {
@@ -206,6 +213,18 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun bindWidgetToDayEvent(appWidgetId: Int, dayEventId: Long) {
         context.dataStore.edit { it[Keys.widgetDayKey(appWidgetId)] = dayEventId }
+    }
+
+    suspend fun setPendingPinWidgetDayId(dayEventId: Long) {
+        context.dataStore.edit { it[Keys.PENDING_PIN_WIDGET_DAY_ID] = dayEventId }
+    }
+
+    suspend fun consumePendingPinWidgetDayId(): Long {
+        val id = context.dataStore.data.first()[Keys.PENDING_PIN_WIDGET_DAY_ID] ?: -1L
+        if (id > 0L) {
+            context.dataStore.edit { it.remove(Keys.PENDING_PIN_WIDGET_DAY_ID) }
+        }
+        return id
     }
 
     suspend fun getBoundDayEventId(appWidgetId: Int): Long =

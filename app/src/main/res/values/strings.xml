@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">勿忘窝</string>
-    <string name="widget_day_name">勿忘窝 · 重要时光</string>
-    <string name="widget_day_desc">在桌面展示倒数日或纪念日翻页卡片</string>
-    <string name="widget_memo_name">勿忘窝 · 置顶随记</string>
-    <string name="widget_memo_desc">在桌面展示置顶随记与待办清单快捷卡</string>
+    <string name="widget_day_name">勿忘窝 · 小号组件 (2×2)</string>
+    <string name="widget_day_desc">可自由定制时光倒数日、今日日历、随记或拾句小方卡，支持桌面长按编辑</string>
+    <string name="widget_memo_name">勿忘窝 · 中号组件 (4×2)</string>
+    <string name="widget_memo_desc">支持单模块或左右/上下双拼（时光、日历、桌面待办打勾、拾句换句）</string>
+    <string name="widget_large_name">勿忘窝 · 大号看板 (4×4)</string>
+    <string name="widget_large_desc">大容量时光与随记双拼手账看板，支持自定义照片背景与桌面长按编辑</string>
     <string name="shortcut_new_memo">写一条随记</string>
     <string name="shortcut_new_day">记一段时光</string>
     <string name="shortcut_new_quote">拾一句好话</string>

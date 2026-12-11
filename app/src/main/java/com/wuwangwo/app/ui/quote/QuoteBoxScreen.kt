@@ -130,11 +130,40 @@ fun QuoteBoxScreen(
     var postcardQuote by remember { mutableStateOf<QuoteEntity?>(null) }
 
     val allTags = remember(quotes) {
-        quotes.flatMap { it.tags() }.distinct()
+        quotes.sortedByDescending { it.createdAt }.flatMap { it.tags() }.distinct()
     }
 
-    val filteredQuotes = remember(quotes, searchQuery, selectedFilter, prefs.pinnedQuoteId) {
-        quotes.filter { q ->
+    // 停留在「拾句盒」页面期间锁定卡片浏览顺序：点星标收藏或常驻原地亮起不跳动，退出重进后再按星标置前排序
+    val sessionOrderIds = remember { androidx.compose.runtime.mutableStateListOf<Long>() }
+    LaunchedEffect(quotes) {
+        if (sessionOrderIds.isEmpty() && quotes.isNotEmpty()) {
+            sessionOrderIds.addAll(quotes.map { it.id })
+        } else {
+            val currentIds = quotes.map { it.id }.toSet()
+            sessionOrderIds.removeAll { it !in currentIds }
+            // 新建的拾句插到最前
+            val newIds = quotes.sortedByDescending { it.createdAt }
+                .map { it.id }
+                .filter { it !in sessionOrderIds }
+            if (newIds.isNotEmpty()) {
+                sessionOrderIds.addAll(0, newIds)
+            }
+        }
+    }
+
+    val sessionStableQuotes = remember(quotes, sessionOrderIds.toList()) {
+        if (sessionOrderIds.isEmpty()) {
+            quotes
+        } else {
+            val byId = quotes.associateBy { it.id }
+            val ordered = sessionOrderIds.mapNotNull { byId[it] }
+            val rest = quotes.filter { it.id !in sessionOrderIds }
+            ordered + rest
+        }
+    }
+
+    val filteredQuotes = remember(sessionStableQuotes, searchQuery, selectedFilter, prefs.pinnedQuoteId) {
+        sessionStableQuotes.filter { q ->
             val matchFilter = when {
                 selectedFilter == "ALL" -> true
                 selectedFilter == "STAR" -> q.isFavorite

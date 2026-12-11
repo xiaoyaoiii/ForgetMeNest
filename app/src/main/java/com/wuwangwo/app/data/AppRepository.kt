@@ -2,6 +2,7 @@ package com.wuwangwo.app.data
 
 import android.content.Context
 import androidx.room.withTransaction
+import com.wuwangwo.app.reminder.ReminderScheduler
 import com.wuwangwo.app.util.LocalImageStorage
 import com.wuwangwo.app.util.PresetFestival
 import kotlinx.coroutines.flow.Flow
@@ -44,10 +45,25 @@ class AppRepository(
             memo.pinOrder > 0 -> memo.pinOrder
             else -> db.memoDao().getMaxPinOrder() + 1
         }
+        val resolvedSortOrder = when {
+            old != null -> old.sortOrder
+            memo.id == 0L -> db.memoDao().getMinUnpinnedSortOrder() - 1
+            else -> memo.sortOrder
+        }
+        val contentActuallyChanged = old == null ||
+            old.title != memo.title ||
+            old.content != memo.content ||
+            old.isChecklist != memo.isChecklist ||
+            old.checklistJson != memo.checklistJson ||
+            old.imagePathsJson != memo.imagePathsJson ||
+            old.tagsJson != memo.tagsJson ||
+            old.paperTone != memo.paperTone ||
+            reminderChanged
         val normalized = memo.copy(
             pinOrder = resolvedPinOrder,
-            updatedAt = now,
-            createdAt = if (memo.id == 0L) now else memo.createdAt,
+            sortOrder = resolvedSortOrder,
+            updatedAt = if (contentActuallyChanged) now else old!!.updatedAt,
+            createdAt = if (memo.id == 0L) now else (old?.createdAt ?: memo.createdAt),
             reminderDelivered = if (reminderChanged) false else memo.reminderDelivered
         )
         val savedId = if (normalized.id == 0L) {
@@ -55,6 +71,9 @@ class AppRepository(
         } else {
             db.memoDao().update(normalized)
             normalized.id
+        }
+        if (normalized.reminderAtMillis == null) {
+            ReminderScheduler.cancelMemoAlarm(appContext, savedId)
         }
         AppSyncHooks.onMemosChanged?.invoke(appContext)
         return savedId
@@ -66,8 +85,7 @@ class AppRepository(
         }
         db.memoDao().update(
             memo.copy(
-                checklistJson = JsonCodec.encodeChecklist(updatedItems),
-                updatedAt = System.currentTimeMillis()
+                checklistJson = JsonCodec.encodeChecklist(updatedItems)
             )
         )
         AppSyncHooks.onMemosChanged?.invoke(appContext)
@@ -94,6 +112,15 @@ class AppRepository(
         AppSyncHooks.onMemosChanged?.invoke(appContext)
     }
 
+    suspend fun reorderUnpinnedMemos(orderedIds: List<Long>) {
+        db.withTransaction {
+            orderedIds.forEachIndexed { index, id ->
+                db.memoDao().updateSortOrder(id, index + 1)
+            }
+        }
+        AppSyncHooks.onMemosChanged?.invoke(appContext)
+    }
+
     suspend fun toggleMemoArchive(memo: MemoEntity) {
         db.memoDao().update(memo.copy(isArchived = !memo.isArchived, updatedAt = System.currentTimeMillis()))
         AppSyncHooks.onMemosChanged?.invoke(appContext)
@@ -105,6 +132,7 @@ class AppRepository(
     }
 
     suspend fun deleteMemo(memo: MemoEntity) {
+        ReminderScheduler.cancelMemoAlarm(appContext, memo.id)
         LocalImageStorage.deleteImageFiles(appContext, memo.imagePaths())
         db.memoDao().delete(memo)
         AppSyncHooks.onMemosChanged?.invoke(appContext)
@@ -143,8 +171,18 @@ class AppRepository(
             event.pinOrder > 0 -> event.pinOrder
             else -> db.dayEventDao().getMaxPinOrder() + 1
         }
+        val resolvedSortOrder = when {
+            event.isPinned -> 0
+            old != null && !old.isPinned -> old.sortOrder
+            event.sortOrder > 0 -> event.sortOrder
+            else -> {
+                val maxUnpinned = db.dayEventDao().getMaxUnpinnedSortOrder()
+                if (maxUnpinned > 0) maxUnpinned + 1 else 0
+            }
+        }
         val normalized = event.copy(
             pinOrder = resolvedPinOrder,
+            sortOrder = resolvedSortOrder,
             createdAt = if (event.id == 0L) now else event.createdAt,
             updatedAt = now
         )
@@ -160,11 +198,18 @@ class AppRepository(
 
     suspend fun toggleDayPin(event: DayEventEntity) {
         val nextPinned = !event.isPinned
-        val nextOrder = if (nextPinned) db.dayEventDao().getMaxPinOrder() + 1 else 0
+        val nextPinOrder = if (nextPinned) db.dayEventDao().getMaxPinOrder() + 1 else 0
+        val nextSortOrder = if (nextPinned) {
+            0
+        } else {
+            val maxUnpinned = db.dayEventDao().getMaxUnpinnedSortOrder()
+            if (maxUnpinned > 0) maxUnpinned + 1 else 0
+        }
         db.dayEventDao().update(
             event.copy(
                 isPinned = nextPinned,
-                pinOrder = nextOrder
+                pinOrder = nextPinOrder,
+                sortOrder = nextSortOrder
             )
         )
         AppSyncHooks.onDaysChanged?.invoke(appContext)
@@ -174,6 +219,15 @@ class AppRepository(
         db.withTransaction {
             orderedIds.forEachIndexed { index, id ->
                 db.dayEventDao().updatePinOrder(id, index + 1)
+            }
+        }
+        AppSyncHooks.onDaysChanged?.invoke(appContext)
+    }
+
+    suspend fun reorderUnpinnedDayEvents(orderedIds: List<Long>) {
+        db.withTransaction {
+            orderedIds.forEachIndexed { index, id ->
+                db.dayEventDao().updateSortOrder(id, index + 1)
             }
         }
         AppSyncHooks.onDaysChanged?.invoke(appContext)
@@ -237,7 +291,7 @@ class AppRepository(
     }
 
     suspend fun toggleQuoteFavorite(quote: QuoteEntity) {
-        db.quoteDao().update(quote.copy(isFavorite = !quote.isFavorite, updatedAt = System.currentTimeMillis()))
+        db.quoteDao().update(quote.copy(isFavorite = !quote.isFavorite))
     }
 
     suspend fun deleteQuote(quote: QuoteEntity) {

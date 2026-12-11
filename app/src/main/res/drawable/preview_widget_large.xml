@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="240dp"
+    android:viewportWidth="240"
+    android:viewportHeight="240">
+    <!-- 奶油信笺卡片底板 -->
+    <path
+        android:fillColor="#FAF8F4"
+        android:strokeColor="#E0D9CE"
+        android:strokeWidth="2.5"
+        android:pathData="M24,8 L216,8 C226,8 232,14 232,24 L232,216 C232,226 226,232 216,232 L24,232 C14,232 8,226 8,216 L8,24 C8,14 14,8 24,8 Z" />
+    <!-- 顶部活页圆孔 -->
+    <path
+        android:fillColor="#EAE3D8"
+        android:pathData="M60,22 m-5,0 a5,5 0,1 1,10 0 a5,5 0,1 1,-10 0 M120,22 m-5,0 a5,5 0,1 1,10 0 a5,5 0,1 1,-10 0 M180,22 m-5,0 a5,5 0,1 1,10 0 a5,5 0,1 1,-10 0" />
+    <!-- 上半区：时光列表 -->
+    <path
+        android:fillColor="#EAF1F8"
+        android:pathData="M24,42 L216,42 L216,72 L24,72 Z" />
+    <path
+        android:fillColor="#FDF2E9"
+        android:pathData="M24,78 L216,78 L216,108 L24,108 Z" />
+    <path
+        android:strokeColor="#5C88B8"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M34,57 L116,57 M170,57 L204,57" />
+    <path
+        android:strokeColor="#E09A6B"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M34,93 L106,93 M170,93 L204,93" />
+    <!-- 中间手账分割线 -->
+    <path
+        android:strokeColor="#E5DFD5"
+        android:strokeWidth="2"
+        android:pathData="M24,122 L216,122" />
+    <!-- 下半区：随记与待办勾选 -->
+    <path
+        android:fillColor="#5C88B8"
+        android:pathData="M26,140 L40,140 L40,154 L26,154 Z" />
+    <path
+        android:strokeColor="#5C88B8"
+        android:strokeWidth="2"
+        android:fillColor="#FFFFFF"
+        android:pathData="M26,170 L40,170 L40,184 L26,184 Z M26,200 L40,200 L40,214 L26,214 Z" />
+    <path
+        android:strokeColor="#2F2B28"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M52,147 L166,147 M52,177 L192,177 M52,207 L150,207" />
+</vector>

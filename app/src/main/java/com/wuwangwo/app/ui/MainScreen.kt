@@ -58,6 +58,7 @@ import com.wuwangwo.app.ui.memo.MemoTabScreen
 import com.wuwangwo.app.ui.mine.MineTabScreen
 import com.wuwangwo.app.ui.quote.QuoteBoxScreen
 import com.wuwangwo.app.ui.quote.QuoteEditorDialog
+import com.wuwangwo.app.ui.widget.WidgetStudioScreen
 import com.wuwangwo.app.ui.theme.CardWhite
 import com.wuwangwo.app.ui.theme.CreamBg
 import com.wuwangwo.app.ui.theme.ForgetBlue
@@ -84,6 +85,7 @@ private sealed interface SubRoute {
     data class DayEditor(val eventId: Long?, val defaultBookId: Long?) : SubRoute
     data object DateCalculator : SubRoute
     data object FestivalLibrary : SubRoute
+    data object WidgetStudio : SubRoute
 }
 
 @Composable
@@ -130,9 +132,21 @@ fun MainScreen(
                 currentTab = "MEMO"
                 if (req.targetId > 0) subRoute = SubRoute.MemoEditor(req.targetId)
             }
+            "memo_tab" -> {
+                currentTab = "MEMO"
+                subRoute = SubRoute.None
+            }
             "day" -> {
                 currentTab = "DAYS"
                 if (req.targetId > 0) subRoute = SubRoute.DayDetail(req.targetId)
+            }
+            "day_tab" -> {
+                currentTab = "DAYS"
+                subRoute = SubRoute.None
+            }
+            "quote" -> {
+                currentTab = "MEMO"
+                subRoute = SubRoute.QuoteBox
             }
         }
         onConsumeLaunchRequest()
@@ -218,6 +232,11 @@ fun MainScreen(
             return
         }
 
+        SubRoute.WidgetStudio -> {
+            WidgetStudioScreen(onBack = { subRoute = SubRoute.None })
+            return
+        }
+
         SubRoute.None -> Unit
     }
 
@@ -276,6 +295,7 @@ fun MainScreen(
                         onOpenDayEditor = { ev, bookId -> subRoute = SubRoute.DayEditor(ev?.id, bookId) },
                         onTogglePin = { viewModel.toggleDayPin(it) },
                         onReorderPinned = { viewModel.reorderPinnedDayEvents(it) },
+                        onReorderUnpinned = { viewModel.reorderUnpinnedDayEvents(it) },
                         onToggleHidden = { viewModel.toggleDayHidden(it) },
                         onToggleArchive = { viewModel.toggleDayArchive(it) },
                         onDeleteEvent = { viewModel.deleteDayEvent(it) }
@@ -299,6 +319,7 @@ fun MainScreen(
                         onOpenQuoteBox = { subRoute = SubRoute.QuoteBox },
                         onOpenCalculator = { subRoute = SubRoute.DateCalculator },
                         onOpenFestivalLibrary = { subRoute = SubRoute.FestivalLibrary },
+                        onOpenWidgetStudio = { subRoute = SubRoute.WidgetStudio },
                         onSaveDayBook = { viewModel.saveDayBook(it) },
                         onDeleteDayBook = { target ->
                             if (selectedDayBookId == target.id) selectedDayBookId = -1L
@@ -341,6 +362,7 @@ fun MainScreen(
                         onToggleChecklistItem = { memo, itemId -> viewModel.toggleMemoChecklistItem(memo, itemId) },
                         onTogglePin = { viewModel.toggleMemoPin(it) },
                         onReorderPinned = { viewModel.reorderPinnedMemos(it) },
+                        onReorderUnpinned = { viewModel.reorderUnpinnedMemos(it) },
                         onToggleArchive = { viewModel.toggleMemoArchive(it) },
                         onToggleHidden = { viewModel.toggleMemoHidden(it) },
                         onConvertToQuote = { memo ->

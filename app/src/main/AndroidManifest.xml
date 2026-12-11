@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission
@@ -66,6 +68,9 @@
             android:label="@string/widget_day_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.wuwangwo.app.ACTION_WIDGET_TOGGLE_CHECK" />
+                <action android:name="com.wuwangwo.app.ACTION_WIDGET_NEXT_QUOTE" />
+                <action android:name="com.wuwangwo.app.ACTION_WIDGET_PIN_SUCCESS" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -78,10 +83,28 @@
             android:label="@string/widget_memo_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.wuwangwo.app.ACTION_WIDGET_TOGGLE_CHECK" />
+                <action android:name="com.wuwangwo.app.ACTION_WIDGET_NEXT_QUOTE" />
+                <action android:name="com.wuwangwo.app.ACTION_WIDGET_PIN_SUCCESS" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/memo_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.LargeAppWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_large_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.wuwangwo.app.ACTION_WIDGET_TOGGLE_CHECK" />
+                <action android:name="com.wuwangwo.app.ACTION_WIDGET_NEXT_QUOTE" />
+                <action android:name="com.wuwangwo.app.ACTION_WIDGET_PIN_SUCCESS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/large_widget_info" />
         </receiver>
 
         <provider

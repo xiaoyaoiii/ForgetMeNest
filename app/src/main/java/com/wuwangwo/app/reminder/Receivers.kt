@@ -29,8 +29,8 @@ class ReminderReceiver : BroadcastReceiver() {
                 when (action) {
                     ReminderScheduler.ACTION_MEMO_ALARM -> {
                         val memoId = intent.getLongExtra("memo_id", -1L)
-                        val title = intent.getStringExtra("title") ?: "勿忘窝 · 备忘提醒"
-                        val body = intent.getStringExtra("body") ?: "你有一条待查看的备忘"
+                        val title = intent.getStringExtra("title") ?: "勿忘窝 · 随记提醒"
+                        val body = intent.getStringExtra("body") ?: "你有一条待查看的随记"
                         if (memoId > 0) {
                             val db = AppDatabase.getInstance(context)
                             db.memoDao().getById(memoId)?.let { m ->
@@ -50,7 +50,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
                     ReminderScheduler.ACTION_DAY_ALARM -> {
                         val dayId = intent.getLongExtra("day_id", -1L)
-                        val title = intent.getStringExtra("title") ?: "重要日子提醒"
+                        val title = intent.getStringExtra("title") ?: "重要时光提醒"
                         val body = intent.getStringExtra("body") ?: "来看看这个值得纪念的日子吧"
                         postNotification(
                             context = context,
@@ -62,6 +62,18 @@ class ReminderReceiver : BroadcastReceiver() {
                             targetId = dayId
                         )
                         ReminderScheduler.syncAllSuspend(context)
+                    }
+
+                    ReminderScheduler.ACTION_TEST_ALARM -> {
+                        postNotification(
+                            context = context,
+                            channelId = ReminderScheduler.CHANNEL_MEMO,
+                            notifId = 888_888,
+                            title = "勿忘窝 · 提醒功能测试成功",
+                            body = "准点提醒通知、提示音与震动均工作正常！",
+                            openType = "",
+                            targetId = -1L
+                        )
                     }
 
                     ReminderScheduler.ACTION_MIDNIGHT_TICK -> {
@@ -94,8 +106,8 @@ class ReminderReceiver : BroadcastReceiver() {
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("open_type", openType)
-            putExtra("target_id", targetId)
+            if (openType.isNotBlank()) putExtra("open_type", openType)
+            if (targetId > 0) putExtra("target_id", targetId)
         }
         val pi = PendingIntent.getActivity(
             context,
@@ -110,7 +122,10 @@ class ReminderReceiver : BroadcastReceiver() {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()

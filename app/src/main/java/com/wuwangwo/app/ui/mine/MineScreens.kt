@@ -76,6 +76,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -100,6 +101,7 @@ import com.wuwangwo.app.data.DayEventEntity
 import com.wuwangwo.app.data.MemoEntity
 import com.wuwangwo.app.data.QuoteEntity
 import com.wuwangwo.app.data.UserPrefs
+import com.wuwangwo.app.reminder.ReminderScheduler
 import com.wuwangwo.app.ui.components.AddDayBookCoverCard
 import com.wuwangwo.app.ui.components.AvatarHelper
 import com.wuwangwo.app.ui.components.CartoonPillChip
@@ -131,8 +133,8 @@ import com.wuwangwo.app.util.BackupManager
 import com.wuwangwo.app.util.CustomFontManager
 import com.wuwangwo.app.util.GitHubUpdateChecker
 import com.wuwangwo.app.util.GitHubVersionInfo
-import com.wuwangwo.app.widget.DayAppWidgetProvider
-import com.wuwangwo.app.widget.MemoAppWidgetProvider
+import com.wuwangwo.app.widget.WidgetStore
+import com.wuwangwo.app.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -158,6 +160,7 @@ fun MineTabScreen(
     onOpenQuoteBox: () -> Unit,
     onOpenCalculator: () -> Unit,
     onOpenFestivalLibrary: () -> Unit,
+    onOpenWidgetStudio: () -> Unit,
     onSaveDayBook: (DayBookEntity) -> Unit,
     onDeleteDayBook: (DayBookEntity) -> Unit,
     onUpdateProfile: (String, String) -> Unit,
@@ -179,6 +182,13 @@ fun MineTabScreen(
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var editingBook by remember { mutableStateOf<DayBookEntity?>(null) }
     var showBookDialog by remember { mutableStateOf(false) }
+    var liveWidgetCount by remember { mutableStateOf(0) }
+    var savedTemplateCount by remember { mutableStateOf(5) }
+
+    LaunchedEffect(Unit) {
+        liveWidgetCount = WidgetUpdater.getAllInstalledWidgetIds(context).size
+        savedTemplateCount = WidgetStore.load(context).templates.size
+    }
 
     // 备份恢复状态
     var isBackupBusy by remember { mutableStateOf(false) }
@@ -602,55 +612,22 @@ fun MineTabScreen(
                     }
                 }
 
-                // 6. 桌面小组件、本地备份与 GitHub 在线更新
+                // 6. 桌面小组件工坊（清爽单行入口）、本地备份与 GitHub 在线更新
                 item(key = "data_and_update_card") {
                     StickerCard(
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(15.dp)
+                        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 12.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Widgets, contentDescription = null, tint = ForgetBlue, modifier = Modifier.size(19.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text("桌面小组件快捷添加", style = MaterialTheme.typography.titleSmall)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    val mgr = AppWidgetManager.getInstance(context)
-                                    val provider = ComponentName(context, DayAppWidgetProvider::class.java)
-                                    if (mgr.isRequestPinAppWidgetSupported) {
-                                        mgr.requestPinAppWidget(provider, null, null)
-                                    } else {
-                                        Toast.makeText(context, "请在手机桌面长按空白处添加「勿忘窝」组件", Toast.LENGTH_LONG).show()
-                                    }
-                                },
-                                shape = RoundedCornerShape(13.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("+ 重要时光 2×2", fontSize = 12.sp, color = ForgetBlueDark)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    val mgr = AppWidgetManager.getInstance(context)
-                                    val provider = ComponentName(context, MemoAppWidgetProvider::class.java)
-                                    if (mgr.isRequestPinAppWidgetSupported) {
-                                        mgr.requestPinAppWidget(provider, null, null)
-                                    } else {
-                                        Toast.makeText(context, "请在手机桌面长按空白处添加「勿忘窝」组件", Toast.LENGTH_LONG).show()
-                                    }
-                                },
-                                shape = RoundedCornerShape(13.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("+ 置顶随记 4×2", fontSize = 12.sp, color = ForgetBlueDark)
-                            }
-                        }
+                        MineEntryRow(
+                            icon = Icons.Outlined.Widgets,
+                            title = "桌面小组件工坊",
+                            subtitle = "自由双拼 · 相册照片底图 · 透明度与桌面长按编辑",
+                            trailingText = if (liveWidgetCount > 0) "生效 $liveWidgetCount 个" else "$savedTemplateCount 套方案",
+                            iconTint = ForgetBlue,
+                            onClick = onOpenWidgetStudio
+                        )
 
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(6.dp))
                         HorizontalDivider(color = WarmOutline.copy(alpha = 0.7f))
                         Spacer(Modifier.height(12.dp))
 
@@ -1354,7 +1331,7 @@ private fun MineSettingsSubScreen(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "全局页面与「拾句明信片」导出图片均会自动同步所选字体。",
+                    text = "全局页面、「拾句明信片」与「桌面小组件」均会自动同步所选字体。",
                     fontSize = 11.5.sp,
                     color = InkSecondary
                 )
@@ -1510,7 +1487,7 @@ private fun MineSettingsSubScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("系统提醒通知权限", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            text = if (hasNotifPermission) "已开启（随记与重要时光可正常准时提醒）" else "尚未开启，点击右侧授权",
+                            text = if (hasNotifPermission) "已开启（闹钟级高优先级准点响铃唤醒）" else "尚未开启，点击右侧立即授权",
                             fontSize = 11.5.sp,
                             color = if (hasNotifPermission) ForgetBlueDark else WarmApricotDark
                         )
@@ -1526,7 +1503,32 @@ private fun MineSettingsSubScreen(
                             Spacer(Modifier.width(4.dp))
                             Text("开启", fontSize = 12.sp)
                         }
+                    } else {
+                        TextButton(onClick = { ReminderScheduler.openNotificationSettings(context) }) {
+                            Text("横幅/铃声设置", fontSize = 12.sp, color = ForgetBlueDark)
+                        }
                     }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        if (!ReminderScheduler.hasNotificationPermission(context) &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        ) {
+                            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            Toast.makeText(context, "请先允许通知权限后再点击测试提醒", Toast.LENGTH_SHORT).show()
+                        } else {
+                            ReminderScheduler.scheduleTestReminder(context)
+                            Toast.makeText(context, "已设定 5 秒后触发闹钟级测试提醒，可退回桌面体验", Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    shape = RoundedCornerShape(13.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = ForgetBlueDark, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("发送 5 秒后测试提醒（验证真机响铃与横幅）", fontSize = 12.5.sp, color = ForgetBlueDark, fontWeight = FontWeight.SemiBold)
                 }
             }
 

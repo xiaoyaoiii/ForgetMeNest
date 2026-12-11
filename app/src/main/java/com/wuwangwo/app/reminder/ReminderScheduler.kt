@@ -1,12 +1,22 @@
 package com.wuwangwo.app.reminder
 
+import android.Manifest
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.wuwangwo.app.MainActivity
 import com.wuwangwo.app.data.AppDatabase
 import com.wuwangwo.app.data.DayEventEntity
 import com.wuwangwo.app.data.MemoEntity
@@ -22,33 +32,110 @@ import java.time.LocalTime
 import java.time.ZoneId
 
 object ReminderScheduler {
-    const val CHANNEL_MEMO = "wuwangwo_memo_reminders"
-    const val CHANNEL_DAYS = "wuwangwo_day_reminders"
+    const val CHANNEL_MEMO = "wuwangwo_memo_alarm_v2"
+    const val CHANNEL_DAYS = "wuwangwo_day_alarm_v2"
 
     const val ACTION_MEMO_ALARM = "com.wuwangwo.app.ACTION_MEMO_ALARM"
     const val ACTION_DAY_ALARM = "com.wuwangwo.app.ACTION_DAY_ALARM"
+    const val ACTION_TEST_ALARM = "com.wuwangwo.app.ACTION_TEST_ALARM"
     const val ACTION_MIDNIGHT_TICK = "com.wuwangwo.app.ACTION_MIDNIGHT_TICK"
 
     private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    fun hasNotificationPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return false
+        }
+        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    fun openNotificationSettings(context: Context) {
+        val intent = Intent().apply {
+            action = Settings.ACTION_APP_NOTIFICATION_SETTINGS
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }.onFailure {
+            val fallback = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${context.packageName}")
+            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            runCatching { context.startActivity(fallback) }
+        }
+    }
+
     fun ensureNotificationChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
         val memoChannel = NotificationChannel(
             CHANNEL_MEMO,
-            "备忘定时提醒",
+            "随记定时提醒",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "勿忘窝备忘与待办清单到点提醒"
+            description = "勿忘窝随记与待办清单准点提醒"
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 260, 150, 260)
+            if (soundUri != null) setSound(soundUri, audioAttrs)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         val dayChannel = NotificationChannel(
             CHANNEL_DAYS,
-            "重要日子与纪念日提醒",
+            "重要时光与纪念日提醒",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "勿忘窝倒数日与纪念日提前提醒"
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 260, 150, 260)
+            if (soundUri != null) setSound(soundUri, audioAttrs)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         nm.createNotificationChannel(memoChannel)
         nm.createNotificationChannel(dayChannel)
+    }
+
+    fun scheduleTestReminder(context: Context, delaySeconds: Int = 5) {
+        ensureNotificationChannels(context)
+        val triggerAt = System.currentTimeMillis() + delaySeconds * 1000L
+        val intent = Intent(context, ReminderReceiver::class.java).apply {
+            action = ACTION_TEST_ALARM
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+        }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            999_888,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        setAlarmClockExact(context, triggerAt, pi)
+    }
+
+    fun cancelMemoAlarm(context: Context, memoId: Long) {
+        if (memoId <= 0L) return
+        val intent = Intent(context, ReminderReceiver::class.java).apply {
+            action = ACTION_MEMO_ALARM
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+        }
+        val reqCode = (100_000 + (memoId % 800_000)).toInt()
+        val pi = PendingIntent.getBroadcast(
+            context,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pi != null) {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            am.cancel(pi)
+            pi.cancel()
+        }
     }
 
     fun syncAllAsync(context: Context) {
@@ -63,16 +150,16 @@ object ReminderScheduler {
         val db = AppDatabase.getInstance(context)
         val now = System.currentTimeMillis()
 
-        // 1. 同步所有未送达的备忘提醒
+        // 1. 同步所有未送达的随记提醒
         val pendingMemos = db.memoDao().getPendingReminders()
         for (memo in pendingMemos) {
             val triggerAt = memo.reminderAtMillis ?: continue
             if (triggerAt > now - 60_000L) {
-                scheduleMemoAlarm(context, memo, triggerAt.coerceAtLeast(now + 1500L))
+                scheduleMemoAlarm(context, memo, triggerAt.coerceAtLeast(now + 1200L))
             }
         }
 
-        // 2. 同步所有未归档的重要日子提醒
+        // 2. 同步所有未归档的重要时光提醒
         val activeEvents = db.dayEventDao().getActiveEvents()
         for (ev in activeEvents) {
             scheduleNextDayEventAlarms(context, ev, now)
@@ -85,8 +172,9 @@ object ReminderScheduler {
     private fun scheduleMemoAlarm(context: Context, memo: MemoEntity, triggerAtMillis: Long) {
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             action = ACTION_MEMO_ALARM
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             putExtra("memo_id", memo.id)
-            putExtra("title", memo.title.ifBlank { "勿忘窝 · 备忘提醒" })
+            putExtra("title", memo.title.ifBlank { "勿忘窝 · 随记提醒" })
             putExtra("body", memo.previewText())
         }
         val reqCode = (100_000 + (memo.id % 800_000)).toInt()
@@ -96,7 +184,7 @@ object ReminderScheduler {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        setSafeAlarm(context, triggerAtMillis, pi)
+        setAlarmClockExact(context, triggerAtMillis, pi)
     }
 
     private fun scheduleNextDayEventAlarms(context: Context, event: DayEventEntity, nowMillis: Long) {
@@ -106,7 +194,7 @@ object ReminderScheduler {
         val remindTime = LocalTime.of(event.remindHour.coerceIn(0, 23), event.remindMinute.coerceIn(0, 59))
 
         val targetPair: Pair<LocalDate, String>? = if (!event.isCountUp) {
-                val nextDate = ChineseLunarCalendar.resolveNextCountdownDate(
+            val nextDate = ChineseLunarCalendar.resolveNextCountdownDate(
                 title = event.title,
                 isLunar = event.isLunar,
                 baseSolarDate = LocalDate.ofEpochDay(event.solarEpochDay),
@@ -124,9 +212,13 @@ object ReminderScheduler {
             } else {
                 LocalDate.ofEpochDay(event.solarEpochDay)
             }
-            val nextMs = ChineseLunarCalendar.buildMilestones(startSolar, event.includeStartDay, today)
-                .firstOrNull { it.remainingDays >= 0 }
-            nextMs?.let { it.targetDate to "${event.title} · ${it.title}" }
+            if (!startSolar.isBefore(today)) {
+                startSolar to event.title
+            } else {
+                val nextMs = ChineseLunarCalendar.buildMilestones(startSolar, event.includeStartDay, today)
+                    .firstOrNull { it.remainingDays >= 0 }
+                nextMs?.let { it.targetDate to "${event.title} · ${it.title}" }
+            }
         }
 
         val (targetDate, labelTitle) = targetPair ?: return
@@ -148,6 +240,7 @@ object ReminderScheduler {
             }
             val intent = Intent(context, ReminderReceiver::class.java).apply {
                 action = ACTION_DAY_ALARM
+                addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                 putExtra("day_id", event.id)
                 putExtra("title", labelTitle)
                 putExtra("body", body)
@@ -159,7 +252,7 @@ object ReminderScheduler {
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            setSafeAlarm(context, triggerMillis, pi)
+            setAlarmClockExact(context, triggerMillis, pi)
         }
     }
 
@@ -181,21 +274,28 @@ object ReminderScheduler {
         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextMidnight, pi)
     }
 
-    private fun setSafeAlarm(context: Context, triggerAtMillis: Long, pi: PendingIntent) {
+    /**
+     * 使用系统最高优先级 AlarmClock 通道调度用户提醒，彻底免受 Doze 休眠与国产 ROM 后台延迟影响
+     */
+    private fun setAlarmClockExact(context: Context, triggerAtMillis: Long, pi: PendingIntent) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            am.canScheduleExactAlarms()
-        } else {
-            true
+        val showAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        if (canExact) {
+        val showAppPi = PendingIntent.getActivity(
+            context,
+            999_001,
+            showAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        runCatching {
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAtMillis, showAppPi), pi)
+        }.onFailure {
             runCatching {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
             }.onFailure {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
             }
-        } else {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
         }
     }
 }

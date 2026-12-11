@@ -1,8 +1,12 @@
 package com.wuwangwo.app.ui.days
 
+import android.Manifest
+import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -78,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wuwangwo.app.data.DayBookEntity
 import com.wuwangwo.app.data.DayEventEntity
+import com.wuwangwo.app.reminder.ReminderScheduler
 import com.wuwangwo.app.ui.components.AddDayBookCoverCard
 import com.wuwangwo.app.ui.components.CartoonPillChip
 import com.wuwangwo.app.ui.components.CozyNestIllustration
@@ -85,9 +90,8 @@ import com.wuwangwo.app.ui.components.DayBookCoverCard
 import com.wuwangwo.app.ui.components.FlipDayCard
 import com.wuwangwo.app.ui.components.ForgetMeNotFlower
 import com.wuwangwo.app.ui.components.LunarSolarDatePickerDialog
-import com.wuwangwo.app.ui.components.PinnedLauncherDragGrid
 import com.wuwangwo.app.ui.components.StickerCard
-import com.wuwangwo.app.ui.components.UnpinnedJiggleWrapper
+import com.wuwangwo.app.ui.components.UnifiedLauncherDragGrid
 import com.wuwangwo.app.ui.components.bookIconForKey
 import com.wuwangwo.app.ui.memo.TimeStepBox
 import com.wuwangwo.app.ui.theme.CardWhite
@@ -123,6 +127,7 @@ fun DaysTabScreen(
     onOpenDayEditor: (DayEventEntity?, Long?) -> Unit,
     onTogglePin: (DayEventEntity) -> Unit,
     onReorderPinned: (List<Long>) -> Unit,
+    onReorderUnpinned: (List<Long>) -> Unit,
     onToggleHidden: (DayEventEntity) -> Unit,
     onToggleArchive: (DayEventEntity) -> Unit,
     onDeleteEvent: (DayEventEntity) -> Unit
@@ -162,12 +167,19 @@ fun DaysTabScreen(
             .map { it to it.resolve(today) }
             .sortedWith(
                 compareBy<Pair<DayEventEntity, DayResolvedInfo>> { pair ->
+                    if (pair.first.sortOrder > 0) 0 else 1
+                }.thenBy { pair ->
+                    pair.first.sortOrder
+                }.thenBy { pair ->
                     if (!pair.first.isCountUp && !pair.second.isPastCountdown) 0 else if (pair.first.isCountUp) 1 else 2
                 }.thenBy { it.second.daysCount }
             )
     }
 
-    val totalFilteredCount = pinnedWithResolved.size + unpinnedWithResolved.size
+    val unifiedItems = remember(pinnedWithResolved, unpinnedWithResolved) {
+        pinnedWithResolved + unpinnedWithResolved
+    }
+    val totalFilteredCount = unifiedItems.size
     val bookMap = remember(books) { books.associateBy { it.id } }
     val activeFilterName = remember(selectedBookId, bookMap) {
         when (selectedBookId) {
@@ -292,139 +304,50 @@ fun DaysTabScreen(
                     }
                 }
             } else {
-                // 1. 置顶区（支持主页长按直接进入微晃动并原地自由拖拽换位）
-                if (pinnedWithResolved.isNotEmpty()) {
-                    if (isJiggleEditMode) {
-                        item(key = "pinned_hint") {
-                            Text(
-                                text = "📌 已置顶（按住卡片直接拖动调序，点左上角取消置顶）",
-                                fontSize = 11.5.sp,
-                                color = WarmApricotDark,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    item(key = "pinned_drag_grid") {
-                        PinnedLauncherDragGrid(
-                            items = pinnedWithResolved,
-                            keySelector = { it.first.id },
-                            columns = if (isGridMode) 2 else 1,
-                            cellHeight = if (isGridMode) 152.dp else 72.dp,
-                            isEditMode = isJiggleEditMode,
-                            useApricotAccent = true,
-                            onEditModeChange = { isJiggleEditMode = it },
-                            onTogglePinClick = { onTogglePin(it.first) },
-                            onMoreClick = { actionEvent = it.first },
-                            onOrderCommitted = onReorderPinned
-                        ) { (ev, resolved), _, _ ->
-                            if (isGridMode) {
-                                FlipDayCard(
-                                    event = ev,
-                                    resolved = resolved,
-                                    onClick = { onOpenDayDetail(ev) },
-                                    onLongClick = null,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                DayListRowCard(
-                                    event = ev,
-                                    resolved = resolved,
-                                    bookName = bookMap[ev.bookId]?.name ?: "生活",
-                                    onClick = { onOpenDayDetail(ev) },
-                                    onLongClick = null,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
+                // 置顶与常规无缝紧跟一体化混排（奇数个置顶不再独自成列，常规卡紧跟其后；编辑态置顶卡可自由拖拽微调顺序）
+                if (isJiggleEditMode) {
+                    item(key = "unified_jiggle_hint") {
+                        Text(
+                            text = "📌 置顶区与常规区均支持拖动调序（分区隔离互不串位）· 点左上角切换置顶",
+                            fontSize = 11.5.sp,
+                            color = WarmApricotDark,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
-
-                // 2. 未置顶常规区（智能排序；长按同样进入微晃动编辑态，编辑态左上角点 📌 即可升入置顶区）
-                if (unpinnedWithResolved.isNotEmpty()) {
-                    if (isJiggleEditMode && pinnedWithResolved.isNotEmpty()) {
-                        item(key = "unpinned_hint") {
-                            Text(
-                                text = "常规时光（按剩余天数智能排序 · 点左上角 📌 可升入置顶区）",
-                                fontSize = 11.5.sp,
-                                color = InkSecondary
+                item(key = "unified_days_grid") {
+                    UnifiedLauncherDragGrid(
+                        items = unifiedItems,
+                        keySelector = { it.first.id },
+                        isPinnedSelector = { it.first.isPinned },
+                        columns = if (isGridMode) 2 else 1,
+                        cellHeight = if (isGridMode) 152.dp else 72.dp,
+                        isEditMode = isJiggleEditMode,
+                        allowDragUnpinned = true,
+                        useApricotAccent = true,
+                        onEditModeChange = { isJiggleEditMode = it },
+                        onTogglePinClick = { onTogglePin(it.first) },
+                        onMoreClick = { actionEvent = it.first },
+                        onPinnedOrderCommitted = onReorderPinned,
+                        onUnpinnedOrderCommitted = onReorderUnpinned
+                    ) { (ev, resolved), _, _ ->
+                        if (isGridMode) {
+                            FlipDayCard(
+                                event = ev,
+                                resolved = resolved,
+                                onClick = { onOpenDayDetail(ev) },
+                                onLongClick = null,
+                                modifier = Modifier.fillMaxSize()
                             )
-                        }
-                    }
-
-                    if (isGridMode) {
-                        val rows = unpinnedWithResolved.chunked(2)
-                        items(rows) { pairRow ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                val first = pairRow[0]
-                                UnpinnedJiggleWrapper(
-                                    itemKey = first.first.id,
-                                    isEditMode = isJiggleEditMode,
-                                    useApricotAccent = true,
-                                    onPinClick = { onTogglePin(first.first) },
-                                    onMoreClick = { actionEvent = first.first },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    FlipDayCard(
-                                        event = first.first,
-                                        resolved = first.second,
-                                        onClick = { onOpenDayDetail(first.first) },
-                                        onLongClick = {
-                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                            isJiggleEditMode = true
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                                if (pairRow.size > 1) {
-                                    val second = pairRow[1]
-                                    UnpinnedJiggleWrapper(
-                                        itemKey = second.first.id,
-                                        isEditMode = isJiggleEditMode,
-                                        useApricotAccent = true,
-                                        onPinClick = { onTogglePin(second.first) },
-                                        onMoreClick = { actionEvent = second.first },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        FlipDayCard(
-                                            event = second.first,
-                                            resolved = second.second,
-                                            onClick = { onOpenDayDetail(second.first) },
-                                            onLongClick = {
-                                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                                isJiggleEditMode = true
-                                            },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-                                } else {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    } else {
-                        items(unpinnedWithResolved, key = { it.first.id }) { (ev, resolved) ->
-                            UnpinnedJiggleWrapper(
-                                itemKey = ev.id,
-                                isEditMode = isJiggleEditMode,
-                                useApricotAccent = true,
-                                onPinClick = { onTogglePin(ev) },
-                                onMoreClick = { actionEvent = ev },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                DayListRowCard(
-                                    event = ev,
-                                    resolved = resolved,
-                                    bookName = bookMap[ev.bookId]?.name ?: "生活",
-                                    onClick = { onOpenDayDetail(ev) },
-                                    onLongClick = {
-                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                        isJiggleEditMode = true
-                                    }
-                                )
-                            }
+                        } else {
+                            DayListRowCard(
+                                event = ev,
+                                resolved = resolved,
+                                bookName = bookMap[ev.bookId]?.name ?: "生活",
+                                onClick = { onOpenDayDetail(ev) },
+                                onLongClick = null,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
                     }
                 }
@@ -1110,6 +1033,22 @@ fun DayEditorScreen(
 
     var showDatePicker by remember { mutableStateOf(false) }
 
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(context, "未授予通知权限，到期提醒可能无法弹出，可在系统设置中开启", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun ensureNotifPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !ReminderScheduler.hasNotificationPermission(context)
+        ) {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     val livePreview = remember(
         title, isCountUp, includeStartDay, isLunar, solarDate,
         lunarYear, lunarMonth, lunarDay, isLeapMonth, repeatType
@@ -1156,6 +1095,11 @@ fun DayEditorScreen(
                     if (title.isBlank()) {
                         Toast.makeText(context, "先给这个日子起个名字吧", Toast.LENGTH_SHORT).show()
                         return@Button
+                    }
+                    if ((remindSameDay || remind1DayBefore || remind7DaysBefore) &&
+                        !ReminderScheduler.hasNotificationPermission(context)
+                    ) {
+                        Toast.makeText(context, "提醒已保存，请在系统通知管理中允许「勿忘窝」发送通知", Toast.LENGTH_LONG).show()
                     }
                     val base = initialEvent ?: DayEventEntity(title = title.trim(), bookId = bookId)
                     onSave(
@@ -1407,21 +1351,32 @@ fun DayEditorScreen(
                     CartoonPillChip(
                         text = "当天提醒",
                         selected = remindSameDay,
-                        onClick = { remindSameDay = !remindSameDay }
+                        onClick = {
+                            remindSameDay = !remindSameDay
+                            if (remindSameDay) ensureNotifPermissionIfNeeded()
+                        }
                     )
                     CartoonPillChip(
                         text = "提前 1 天",
                         selected = remind1DayBefore,
-                        onClick = { remind1DayBefore = !remind1DayBefore }
+                        onClick = {
+                            remind1DayBefore = !remind1DayBefore
+                            if (remind1DayBefore) ensureNotifPermissionIfNeeded()
+                        }
                     )
                     CartoonPillChip(
                         text = "提前 7 天",
                         selected = remind7DaysBefore,
-                        onClick = { remind7DaysBefore = !remind7DaysBefore }
+                        onClick = {
+                            remind7DaysBefore = !remind7DaysBefore
+                            if (remind7DaysBefore) ensureNotifPermissionIfNeeded()
+                        }
                     )
                 }
                 if (remindSameDay || remind1DayBefore || remind7DaysBefore) {
                     Spacer(Modifier.height(10.dp))
+                    Text("提醒时间（点击数字可直接键盘输入 00~23 时 : 00~59 分）", fontSize = 11.5.sp, color = InkSecondary)
+                    Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1436,7 +1391,7 @@ fun DayEditorScreen(
                         TimeStepBox(
                             label = "分",
                             value = remindMinute,
-                            range = 0..55 step 5,
+                            range = 0..59,
                             onChange = { remindMinute = it },
                             modifier = Modifier.weight(1f)
                         )

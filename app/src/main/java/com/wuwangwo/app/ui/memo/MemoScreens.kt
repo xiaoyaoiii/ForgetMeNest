@@ -1,5 +1,7 @@
 package com.wuwangwo.app.ui.memo
 
+import android.Manifest
+import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -40,6 +43,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -83,6 +87,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -90,6 +95,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,14 +108,14 @@ import com.wuwangwo.app.data.JsonCodec
 import com.wuwangwo.app.data.MemoEntity
 import com.wuwangwo.app.data.MemoPaperTone
 import com.wuwangwo.app.data.QuoteEntity
+import com.wuwangwo.app.reminder.ReminderScheduler
 import com.wuwangwo.app.ui.components.CartoonPillChip
 import com.wuwangwo.app.ui.components.CozyNestIllustration
 import com.wuwangwo.app.ui.components.ForgetMeNotFlower
 import com.wuwangwo.app.ui.components.LunarSolarDatePickerDialog
-import com.wuwangwo.app.ui.components.PinnedLauncherDragGrid
 import com.wuwangwo.app.ui.components.QuoteSlipBanner
 import com.wuwangwo.app.ui.components.StickerCard
-import com.wuwangwo.app.ui.components.UnpinnedJiggleWrapper
+import com.wuwangwo.app.ui.components.UnifiedLauncherDragGrid
 import com.wuwangwo.app.ui.theme.CardWhite
 import com.wuwangwo.app.ui.theme.CreamBg
 import com.wuwangwo.app.ui.theme.CreamSurfaceSubtle
@@ -171,6 +178,7 @@ fun MemoTabScreen(
     onToggleChecklistItem: (MemoEntity, String) -> Unit,
     onTogglePin: (MemoEntity) -> Unit,
     onReorderPinned: (List<Long>) -> Unit,
+    onReorderUnpinned: (List<Long>) -> Unit,
     onToggleArchive: (MemoEntity) -> Unit,
     onToggleHidden: (MemoEntity) -> Unit,
     onConvertToQuote: (MemoEntity) -> Unit,
@@ -190,7 +198,9 @@ fun MemoTabScreen(
     val activeMemos = remember(memos) { memos.filter { !it.isArchived && !it.isHidden } }
     val hiddenCount = remember(memos) { memos.count { it.isHidden && !it.isArchived } }
     val archivedCount = remember(memos) { memos.count { it.isArchived } }
-    val allTags = remember(activeMemos) { activeMemos.flatMap { it.tags() }.distinct() }
+    val allTags = remember(activeMemos) {
+        activeMemos.sortedBy { it.createdAt }.flatMap { it.tags() }.distinct()
+    }
 
     val displayedMemos = remember(memos, selectedFilter, searchQuery) {
         val base = when {
@@ -213,13 +223,12 @@ fun MemoTabScreen(
         }
     }
 
-    val pinnedMemos = remember(displayedMemos) {
-        displayedMemos
+    val unifiedMemos = remember(displayedMemos) {
+        val pinned = displayedMemos
             .filter { it.isPinned }
-            .sortedWith(compareBy<MemoEntity> { it.pinOrder }.thenByDescending { it.updatedAt })
-    }
-    val unpinnedMemos = remember(displayedMemos) {
-        displayedMemos.filter { !it.isPinned }
+            .sortedWith(compareBy<MemoEntity> { it.pinOrder }.thenByDescending { it.createdAt })
+        val unpinned = displayedMemos.filter { !it.isPinned }
+        pinned + unpinned
     }
 
     Column(
@@ -349,80 +358,62 @@ fun MemoTabScreen(
                         onSelect = { selectedFilter = it }
                     )
                 }
-                if (displayedMemos.isEmpty()) {
+                if (unifiedMemos.isEmpty()) {
                     item(span = StaggeredGridItemSpan.FullLine) {
                         EmptyMemoBlock(selectedFilter = selectedFilter)
                     }
-                } else {
-                    if (pinnedMemos.isNotEmpty()) {
-                        if (isJiggleEditMode) {
-                            item(span = StaggeredGridItemSpan.FullLine, key = "pinned_memo_hint") {
-                                Text(
-                                    text = "📌 已置顶（按住卡片直接拖动调序，桌面小组件同步生效）",
-                                    fontSize = 11.5.sp,
-                                    color = ForgetBlueDark,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                        item(span = StaggeredGridItemSpan.FullLine, key = "pinned_memo_grid") {
-                            PinnedLauncherDragGrid(
-                                items = pinnedMemos,
-                                keySelector = { it.id },
-                                columns = 2,
-                                cellHeight = 152.dp,
-                                isEditMode = isJiggleEditMode,
-                                useApricotAccent = false,
-                                onEditModeChange = { isJiggleEditMode = it },
-                                onTogglePinClick = { onTogglePin(it) },
-                                onMoreClick = { actionTarget = it },
-                                onOrderCommitted = onReorderPinned,
-                                horizontalGap = 11.dp,
-                                verticalGap = 11.dp
-                            ) { memo, _, _ ->
-                                MemoStickerItem(
-                                    memo = memo,
-                                    compactGrid = true,
-                                    fixedSlotMode = true,
-                                    onClick = { onOpenMemoEditor(memo) },
-                                    onLongClick = null,
-                                    onToggleChecklistItem = { itemId -> onToggleChecklistItem(memo, itemId) },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
+                } else if (isJiggleEditMode) {
+                    item(span = StaggeredGridItemSpan.FullLine, key = "memo_jiggle_hint") {
+                        Text(
+                            text = "📌 按住任意置顶或常规随记即可拖动微调顺序 · 点左上角 📌 切换置顶",
+                            fontSize = 11.5.sp,
+                            color = ForgetBlueDark,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
-
-                    if (isJiggleEditMode && pinnedMemos.isNotEmpty() && unpinnedMemos.isNotEmpty()) {
-                        item(span = StaggeredGridItemSpan.FullLine, key = "unpinned_memo_hint") {
-                            Text(
-                                text = "常规随记（按更新时间排序 · 点左上角 📌 可升入置顶区）",
-                                fontSize = 11.5.sp,
-                                color = InkSecondary
-                            )
-                        }
-                    }
-
-                    items(unpinnedMemos, key = { it.id }) { memo ->
-                        UnpinnedJiggleWrapper(
-                            itemKey = memo.id,
-                            isEditMode = isJiggleEditMode,
+                    item(span = StaggeredGridItemSpan.FullLine, key = "memo_unified_drag_grid") {
+                        UnifiedLauncherDragGrid(
+                            items = unifiedMemos,
+                            keySelector = { it.id },
+                            isPinnedSelector = { it.isPinned },
+                            columns = 2,
+                            cellHeight = 148.dp,
+                            isEditMode = true,
+                            allowDragUnpinned = true,
                             useApricotAccent = false,
-                            onPinClick = { onTogglePin(memo) },
-                            onMoreClick = { actionTarget = memo }
-                        ) {
+                            onEditModeChange = { isJiggleEditMode = it },
+                            onTogglePinClick = { onTogglePin(it) },
+                            onMoreClick = { actionTarget = it },
+                            onPinnedOrderCommitted = onReorderPinned,
+                            onUnpinnedOrderCommitted = onReorderUnpinned,
+                            horizontalGap = 11.dp,
+                            verticalGap = 11.dp
+                        ) { memo, _, _ ->
                             MemoStickerItem(
                                 memo = memo,
                                 compactGrid = true,
-                                fixedSlotMode = false,
-                                onClick = { onOpenMemoEditor(memo) },
-                                onLongClick = {
-                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                    isJiggleEditMode = true
-                                },
-                                onToggleChecklistItem = { itemId -> onToggleChecklistItem(memo, itemId) }
+                                fixedSlotMode = true,
+                                onClick = {},
+                                onLongClick = null,
+                                onToggleChecklistItem = {},
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
+                    }
+                } else {
+                    // 普通浏览态：置顶与常规在同一双列瀑布流中无缝紧跟（不留空列、不留 152dp 空白高度）
+                    items(unifiedMemos, key = { it.id }) { memo ->
+                        MemoStickerItem(
+                            memo = memo,
+                            compactGrid = true,
+                            fixedSlotMode = false,
+                            onClick = { onOpenMemoEditor(memo) },
+                            onLongClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                isJiggleEditMode = true
+                            },
+                            onToggleChecklistItem = { itemId -> onToggleChecklistItem(memo, itemId) }
+                        )
                     }
                 }
             }
@@ -453,78 +444,58 @@ fun MemoTabScreen(
                         onSelect = { selectedFilter = it }
                     )
                 }
-                if (displayedMemos.isEmpty()) {
+                if (unifiedMemos.isEmpty()) {
                     item { EmptyMemoBlock(selectedFilter = selectedFilter) }
-                } else {
-                    if (pinnedMemos.isNotEmpty()) {
-                        if (isJiggleEditMode) {
-                            item(key = "pinned_memo_list_hint") {
-                                Text(
-                                    text = "📌 已置顶（按住卡片上下拖动调序，桌面小组件同步生效）",
-                                    fontSize = 11.5.sp,
-                                    color = ForgetBlueDark,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                        item(key = "pinned_memo_list_grid") {
-                            PinnedLauncherDragGrid(
-                                items = pinnedMemos,
-                                keySelector = { it.id },
-                                columns = 1,
-                                cellHeight = 116.dp,
-                                isEditMode = isJiggleEditMode,
-                                useApricotAccent = false,
-                                onEditModeChange = { isJiggleEditMode = it },
-                                onTogglePinClick = { onTogglePin(it) },
-                                onMoreClick = { actionTarget = it },
-                                onOrderCommitted = onReorderPinned,
-                                verticalGap = 11.dp
-                            ) { memo, _, _ ->
-                                MemoStickerItem(
-                                    memo = memo,
-                                    compactGrid = false,
-                                    fixedSlotMode = true,
-                                    onClick = { onOpenMemoEditor(memo) },
-                                    onLongClick = null,
-                                    onToggleChecklistItem = { itemId -> onToggleChecklistItem(memo, itemId) },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
+                } else if (isJiggleEditMode) {
+                    item(key = "memo_list_jiggle_hint") {
+                        Text(
+                            text = "📌 按住任意置顶或常规随记上下拖动即可微调顺序 · 点左上角 📌 切换置顶",
+                            fontSize = 11.5.sp,
+                            color = ForgetBlueDark,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
-
-                    if (isJiggleEditMode && pinnedMemos.isNotEmpty() && unpinnedMemos.isNotEmpty()) {
-                        item(key = "unpinned_memo_list_hint") {
-                            Text(
-                                text = "常规随记（按更新时间排序 · 点左上角 📌 可升入置顶区）",
-                                fontSize = 11.5.sp,
-                                color = InkSecondary
-                            )
-                        }
-                    }
-
-                    items(unpinnedMemos, key = { it.id }) { memo ->
-                        UnpinnedJiggleWrapper(
-                            itemKey = memo.id,
-                            isEditMode = isJiggleEditMode,
+                    item(key = "memo_list_unified_drag") {
+                        UnifiedLauncherDragGrid(
+                            items = unifiedMemos,
+                            keySelector = { it.id },
+                            isPinnedSelector = { it.isPinned },
+                            columns = 1,
+                            cellHeight = 112.dp,
+                            isEditMode = true,
+                            allowDragUnpinned = true,
                             useApricotAccent = false,
-                            onPinClick = { onTogglePin(memo) },
-                            onMoreClick = { actionTarget = memo },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                            onEditModeChange = { isJiggleEditMode = it },
+                            onTogglePinClick = { onTogglePin(it) },
+                            onMoreClick = { actionTarget = it },
+                            onPinnedOrderCommitted = onReorderPinned,
+                            onUnpinnedOrderCommitted = onReorderUnpinned,
+                            verticalGap = 11.dp
+                        ) { memo, _, _ ->
                             MemoStickerItem(
                                 memo = memo,
                                 compactGrid = false,
-                                fixedSlotMode = false,
-                                onClick = { onOpenMemoEditor(memo) },
-                                onLongClick = {
-                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                    isJiggleEditMode = true
-                                },
-                                onToggleChecklistItem = { itemId -> onToggleChecklistItem(memo, itemId) }
+                                fixedSlotMode = true,
+                                onClick = {},
+                                onLongClick = null,
+                                onToggleChecklistItem = {},
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
+                    }
+                } else {
+                    items(unifiedMemos, key = { it.id }) { memo ->
+                        MemoStickerItem(
+                            memo = memo,
+                            compactGrid = false,
+                            fixedSlotMode = false,
+                            onClick = { onOpenMemoEditor(memo) },
+                            onLongClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                isJiggleEditMode = true
+                            },
+                            onToggleChecklistItem = { itemId -> onToggleChecklistItem(memo, itemId) }
+                        )
                     }
                 }
             }
@@ -656,6 +627,7 @@ private fun MemoStickerItem(
     val checklist = remember(memo.checklistJson) { memo.checklistItems() }
     val tags = remember(memo.tagsJson) { memo.tags() }
     val timeFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.CHINA) }
+    val createdFmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA) }
 
     StickerCard(
         modifier = modifier.fillMaxWidth(),
@@ -798,37 +770,48 @@ private fun MemoStickerItem(
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        if (memo.reminderAtMillis != null || tags.isNotEmpty()) {
+            Spacer(Modifier.height(7.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                memo.reminderAtMillis?.let { remindAt ->
+                    val isFuture = remindAt > System.currentTimeMillis()
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isFuture) WarmApricotSoft else CreamSurfaceSubtle)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "⏰ ${timeFmt.format(Date(remindAt))}",
+                            fontSize = 10.5.sp,
+                            color = if (isFuture) WarmApricotDark else InkMuted
+                        )
+                    }
+                }
+                tags.forEach { tag ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(ForgetBlueSoft)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text("#$tag", fontSize = 10.5.sp, color = ForgetBlueDark)
+                    }
+                }
+            }
+        }
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            memo.reminderAtMillis?.let { remindAt ->
-                val isFuture = remindAt > System.currentTimeMillis()
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (isFuture) WarmApricotSoft else CreamSurfaceSubtle)
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "⏰ ${timeFmt.format(Date(remindAt))}",
-                        fontSize = 10.5.sp,
-                        color = if (isFuture) WarmApricotDark else InkMuted
-                    )
-                }
-            }
-            tags.forEach { tag ->
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(ForgetBlueSoft)
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) {
-                    Text("#$tag", fontSize = 10.5.sp, color = ForgetBlueDark)
-                }
-            }
+        if (!fixedSlotMode) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = createdFmt.format(Date(memo.createdAt)),
+                fontSize = 10.5.sp,
+                color = InkMuted,
+                maxLines = 1
+            )
         }
     }
 }
@@ -983,6 +966,14 @@ fun MemoEditorScreen(
         }
     }
 
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(context, "未开启通知权限，定时提醒可能无法响铃弹出，可在系统设置开启", Toast.LENGTH_LONG).show()
+        }
+    }
+
     fun buildValidEntityOrNull(): MemoEntity? {
         val cleanedChecklist = checklistItems
             .map { it.copy(text = it.text.trim()) }
@@ -1011,7 +1002,21 @@ fun MemoEditorScreen(
     fun saveAndExit() {
         val entity = buildValidEntityOrNull()
         if (entity != null) {
-            onSave(entity)
+            val unchanged = initialMemo != null &&
+                entity.title == initialMemo.title &&
+                entity.content == initialMemo.content &&
+                entity.isChecklist == initialMemo.isChecklist &&
+                entity.checklistJson == initialMemo.checklistJson &&
+                entity.imagePathsJson == initialMemo.imagePathsJson &&
+                entity.tagsJson == initialMemo.tagsJson &&
+                entity.paperTone == initialMemo.paperTone &&
+                entity.isPinned == initialMemo.isPinned &&
+                entity.isHidden == initialMemo.isHidden &&
+                entity.isArchived == initialMemo.isArchived &&
+                entity.reminderAtMillis == initialMemo.reminderAtMillis
+            if (!unchanged) {
+                onSave(entity)
+            }
         } else if (initialMemo == null && imagePaths.isNotEmpty()) {
             LocalImageStorage.deleteImageFiles(context, imagePaths)
         }
@@ -1183,7 +1188,23 @@ fun MemoEditorScreen(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
+            val metaFmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA) }
+            val createdMillis = initialMemo?.createdAt ?: remember { System.currentTimeMillis() }
+            val metaText = remember(initialMemo, createdMillis) {
+                val baseStr = "建立于 ${metaFmt.format(Date(createdMillis))}"
+                if (initialMemo != null && initialMemo.updatedAt - initialMemo.createdAt > 60_000L) {
+                    "$baseStr · 修改于 ${metaFmt.format(Date(initialMemo.updatedAt))}"
+                } else {
+                    baseStr
+                }
+            }
+            Text(
+                text = metaText,
+                fontSize = 11.5.sp,
+                color = InkMuted
+            )
+            Spacer(Modifier.height(10.dp))
 
             // 标题输入
             BasicTextField(
@@ -1312,7 +1333,7 @@ fun MemoEditorScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(200.dp)
+                        .heightIn(min = 88.dp)
                 )
             }
 
@@ -1423,6 +1444,12 @@ fun MemoEditorScreen(
             onSelect = { newMillis ->
                 reminderAtMillis = newMillis
                 showReminderDialog = false
+                if (newMillis != null &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !ReminderScheduler.hasNotificationPermission(context)
+                ) {
+                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
             }
         )
     }
@@ -1538,7 +1565,7 @@ private fun MemoReminderDialog(
 
                 HorizontalDivider(color = WarmOutline)
 
-                Text("自定义日期与时间", fontSize = 12.sp, color = InkSecondary)
+                Text("自定义日期与时间（点击数字可直接键盘输入 00~23 时 : 00~59 分）", fontSize = 12.sp, color = InkSecondary)
 
                 Surface(
                     onClick = { showDatePicker = true },
@@ -1572,7 +1599,7 @@ private fun MemoReminderDialog(
                     TimeStepBox(
                         label = "分",
                         value = pickedMinute,
-                        range = 0..55 step 5,
+                        range = 0..59,
                         onChange = { pickedMinute = it },
                         modifier = Modifier.weight(1f)
                     )
@@ -1629,36 +1656,103 @@ fun TimeStepBox(
     onChange: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val values = remember(range) { range.toList() }
+    val minVal = range.first
+    val maxVal = range.last
+    var isFocused by remember { mutableStateOf(false) }
+    var textInput by remember(value) { mutableStateOf("%02d".format(value)) }
+
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(CardWhite)
-            .border(1.dp, WarmOutline, RoundedCornerShape(14.dp))
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .border(
+                width = if (isFocused) 1.5.dp else 1.dp,
+                color = if (isFocused) ForgetBlue else WarmOutline,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         TextButton(
             onClick = {
-                val idx = values.indexOfFirst { it >= value }.let { if (it <= 0) values.lastIndex else it - 1 }
-                onChange(values[idx])
+                val prev = if (value <= minVal) maxVal else value - 1
+                textInput = "%02d".format(prev)
+                onChange(prev)
             },
             contentPadding = PaddingValues(0.dp),
             modifier = Modifier.size(30.dp)
         ) {
             Text("−", fontSize = 18.sp, color = ForgetBlueDark)
         }
-        Text(
-            text = "%02d %s".format(value, label),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = InkPrimary
-        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.weight(1f)
+        ) {
+            BasicTextField(
+                value = textInput,
+                onValueChange = { raw ->
+                    val digits = raw.filter { it.isDigit() }
+                    if (digits.isEmpty()) {
+                        textInput = ""
+                        return@BasicTextField
+                    }
+                    val candidateStr = if (digits.length > 2) digits.takeLast(2) else digits
+                    val parsed = candidateStr.toIntOrNull()
+                    if (parsed != null) {
+                        if (parsed in minVal..maxVal) {
+                            textInput = candidateStr
+                            onChange(parsed)
+                        } else {
+                            val lastDigit = digits.last().digitToInt()
+                            if (lastDigit in minVal..maxVal) {
+                                textInput = lastDigit.toString()
+                                onChange(lastDigit)
+                            }
+                        }
+                    }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done
+                ),
+                textStyle = TextStyle(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = InkPrimary,
+                    textAlign = TextAlign.Center
+                ),
+                cursorBrush = SolidColor(ForgetBlue),
+                modifier = Modifier
+                    .width(30.dp)
+                    .onFocusChanged { st ->
+                        if (!isFocused && st.isFocused) {
+                            // 聚焦时清空前导格式便于直接敲入新数字，若未改失焦会自动回填
+                            textInput = value.toString()
+                        } else if (isFocused && !st.isFocused) {
+                            val finalNum = textInput.toIntOrNull()?.coerceIn(minVal, maxVal) ?: value
+                            onChange(finalNum)
+                            textInput = "%02d".format(finalNum)
+                        }
+                        isFocused = st.isFocused
+                    }
+            )
+            Text(
+                text = label,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = InkSecondary
+            )
+        }
+
         TextButton(
             onClick = {
-                val idx = values.indexOfFirst { it >= value }.let { if (it < 0 || it >= values.lastIndex) 0 else it + 1 }
-                onChange(values[idx])
+                val next = if (value >= maxVal) minVal else value + 1
+                textInput = "%02d".format(next)
+                onChange(next)
             },
             contentPadding = PaddingValues(0.dp),
             modifier = Modifier.size(30.dp)
